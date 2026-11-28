@@ -36,6 +36,11 @@ public static class DbInitializer
         if (aiSeeded > 0)
             logger.LogInformation("{Count} AI provider, price and setting rows added.", aiSeeded);
 
+        // Part 5c2: newer check rules → read slips are checked again once by the worker (no AI calls).
+        var again = await TransLog.Web.Captures.CaptureChecks.CheckAgainWhenRulesChangedAsync(db);
+        if (again > 0)
+            logger.LogInformation("{Count} slips will be checked again with the new rules.", again);
+
         var userManager = sp.GetRequiredService<UserManager<AppUser>>();
 
         // Part 3c: driver logins made before the Driver role existed were Capturers; move them over.

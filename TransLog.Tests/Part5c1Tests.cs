@@ -17,7 +17,7 @@ public static class ChecksFlow
     private static readonly Regex Token = new("name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
 
     /// <summary>One photo through office capture with these exact bytes; returns the capture id.</summary>
-    public static async Task<int> UploadAsync(Browser owner, byte[] photo, int? driverId = null)
+    public static async Task<int> UploadAsync(Browser owner, byte[] photo, int? driverId = null, int? vehicleId = null)
     {
         var page = await owner.GetAsync("/company/capture");
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
@@ -26,6 +26,8 @@ public static class ChecksFlow
         form.Add(new StringContent(Guid.NewGuid().ToString()), "clientKey");
         if (driverId is int d)
             form.Add(new StringContent(d.ToString(CultureInfo.InvariantCulture)), "driverId");
+        if (vehicleId is int v)
+            form.Add(new StringContent(v.ToString(CultureInfo.InvariantCulture)), "vehicleId");
         var content = new ByteArrayContent(photo);
         content.Headers.ContentType = new("image/jpeg");
         form.Add(content, "photo", "photo.jpg");
@@ -44,8 +46,13 @@ public static class ChecksFlow
         int? typeId = fuel;
         DateTime? readAt = DateTime.UtcNow;
         var json = System.Text.Json.JsonSerializer.Serialize(data);
+        // Part 5c2: the core columns for litres and odometer, as the worker stores them.
+        var litres = data.TryGetValue("litres", out var l) ? SlipReader.Number(l) : null;
+        var odometer = data.TryGetValue("odometer", out var o) ? SlipReader.Number(o) : null;
         await Part5bFlow.InDbAsync(app, db => db.Captures.IgnoreQueryFilters().Where(c => c.Id == id).ExecuteUpdateAsync(s => s
             .SetProperty(c => c.Status, CaptureStatus.NeedsReview)
+            .SetProperty(c => c.Quantity, litres)
+            .SetProperty(c => c.Odometer, odometer)
             .SetProperty(c => c.CaptureTypeId, typeId)
             .SetProperty(c => c.EventDate, slipDate)
             .SetProperty(c => c.Amount, amount)

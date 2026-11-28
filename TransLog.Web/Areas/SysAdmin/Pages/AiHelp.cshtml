@@ -276,13 +276,18 @@ Answer in json exactly in this shape …
             <li><strong>Same slip photographed again:</strong> after the read, the same type, slip date and amount, and the same reference or slip number: "Possible duplicate of #12". Only the newer slip gets the line; it goes when #12 is removed.</li>
             <li><strong>Slip date:</strong> later than the photo date (office uploads: the upload date) needs a look; a phone slip dated more than 7 days before its photo is an "Old slip" note. Office uploads of old slips get no note.</li>
             <li><strong>Registration</strong> (types with a <code>registration</code> field): must be a vehicle's plate or a name used on slips; one letter off says "Did you mean …"; a known vehicle other than the one the slip is linked to is flagged too.</li>
-            <li><strong>Required fields</strong> of the type that were not read.</li>
+            <li><strong>Required fields</strong> of the type that were not read. A missing registration on a slip that is linked to a vehicle is only a grey note (many fuel slips print none).</li>
+            <li><strong>Litres × price per litre = amount</strong> (fuel), within R1 or 1%.</li>
+            <li><strong>VAT = 15/115 of the amount</strong> (receipts), within R0.50, only when VAT is printed (0 = zero-rated, not checked).</li>
+            <li><strong>Gross − tare = net</strong> (weighbridge), within 20 kg or 0.5% of the gross.</li>
+            <li><strong>Odometer</strong> (slips linked to a vehicle): not lower than the vehicle's last reading (the latest earlier slip of that vehicle, slips being checked included, else the odometer typed on the vehicle page), and at most 1 500 km a day since then. The line links to that slip.</li>
+            <li><strong>Litres not above the tank</strong> of the vehicle plus 5% (when the tank size is filled in).</li>
+            <li><strong>Price per litre</strong> within 15% of the company's usual price: the middle value of its fuel slips (same fuel type when read) over the 30 days up to the slip date. Needs at least 5 such slips; until then it is skipped.</li>
         </ul>
-        <p>The checks run again when the driver corrects a value, when a slip is removed or restored, and once for slips from before 5c. <strong>Coming in 5c2:</strong> litres × price = amount, VAT, gross − tare = net, odometer, litres against the tank and the price per litre band.</p>
+        <p>When the same photo and the same slip point at the same earlier slip, only "Same photo" is shown. The checks run again when the driver corrects a value, when a slip is removed or restored, and once for slips from before 5c. A slip never changes the vehicle's odometer on the vehicle page.</p>
 
         <h2 id="later" class="h4 mt-5">17. What comes later</h2>
         <ul class="small">
-            <li><strong>5c2:</strong> the number checks (sums, VAT, weights, odometer, tank and price per litre).</li>
             <li><strong>5d:</strong> "Check provider" finds new prices on the provider's own site for you to approve, and "Get rate" fetches the dollar rate.</li>
             <li><strong>Part 7:</strong> the full type editor (choice lists, vehicle and driver pickers), companies' own types, and photo checks such as "Is an open diesel cap visible?".</li>
         </ul>
