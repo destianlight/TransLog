@@ -1,10 +1,12 @@
 // Part 6a: the office review page. Listens on /hubs/captures; when this slip changes (a driver correction, a read
 // that finished, someone else approving it) the page loads again, unless you have typed something: then a line says
 // so with a link. While a form is being sent, messages are ignored (the next page shows the result).
-// Part 6b: turn the photo (↺ ↻ turn the picture on screen; "Turn and read again" draws the full photo turned on a
-// canvas, posts it with a small preview to ?handler=Turn and loads the page again).
+// Part 6b: turn the photo (↺ ↻ show it turned; "Save turned photo" draws the full photo turned on a canvas, posts it
+// with a small preview to ?handler=Turn and loads the page again). 6b fix 1: the "Read it again?" modal shows on load.
 (function () {
     'use strict';
+    var ask = document.getElementById('askReadAgain');
+    if (ask && window.bootstrap) bootstrap.Modal.getOrCreateInstance(ask).show();
     var box = document.querySelector('[data-review]');
     if (!box || !window.signalR) return;
     var id = Number(box.getAttribute('data-review'));
@@ -43,24 +45,36 @@
     if (turnForm && photo) {
         var send = turnForm.querySelector('[data-turn-send]');
         var error = turnForm.querySelector('[data-turn-error]');
+        var src = turnForm.getAttribute('data-photo');
+        var preview = null;
+        // 6b fix 1: the turned picture is drawn on a canvas and shown as a new picture, so the page lays it out
+        // properly (a CSS turn overlapped the header and the buttons).
+        function show() {
+            if (preview) { URL.revokeObjectURL(preview); preview = null; }
+            if (!turn) { photo.src = src; return; }
+            turned(src, turn, 1200, 0.8).then(function (b) {
+                preview = URL.createObjectURL(b);
+                photo.src = preview;
+            }).catch(function () { /* keep the photo as it is */ });
+        }
         turnForm.querySelectorAll('[data-turn]').forEach(function (b) {
             b.addEventListener('click', function () {
                 turn = (turn + Number(b.getAttribute('data-turn'))) % 360;
-                photo.style.transform = turn ? 'rotate(' + turn + 'deg)' : '';
                 turnForm.querySelector('[name=turn]').value = String(turn);
                 send.hidden = turn === 0;
                 error.hidden = true;
+                show();
             });
         });
-        // On the document, after site.js: the confirm asks first.
+        // On the document, after site.js. Saves the turned photo only; the page then asks to read it again when
+        // the AI's read looks weak (6b fix 1).
         document.addEventListener('submit', function (e) {
             if (e.target !== turnForm || e.defaultPrevented) return;
             e.preventDefault();
             if (!turn) return;
             leaving = true;
             send.disabled = true;
-            send.textContent = 'Sending…';
-            var src = turnForm.getAttribute('data-photo');
+            send.textContent = 'Saving…';
             Promise.all([turned(src, turn, 6000, 0.9), turned(src, turn, 320, 0.7)])
                 .then(function (blobs) {
                     var data = new FormData(turnForm);
@@ -68,15 +82,15 @@
                     data.append('thumb', blobs[1], 'thumb.jpg');
                     return fetch(turnForm.action, { method: 'POST', body: data, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } });
                 })
-                .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'The photo was not sent (' + r.status + ').' }; }); })
+                .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'The photo was not saved (' + r.status + ').' }; }); })
                 .then(function (answer) {
-                    if (!answer.ok) throw new Error(answer.error || 'The photo was not sent.');
+                    if (!answer.ok) throw new Error(answer.error || 'The photo was not saved.');
                     location.reload();
                 })
                 .catch(function (err) {
                     leaving = false;
                     send.disabled = false;
-                    send.textContent = 'Turn and read again';
+                    send.textContent = 'Save turned photo';
                     error.textContent = err.message;
                     error.hidden = false;
                 });

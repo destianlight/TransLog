@@ -23,6 +23,9 @@ public class CaptureReview(AppDbContext db, AuditLogger audit, CaptureActions ac
     /// <summary>Part 6b: the CaptureEdit key of a read again (old = the type before, new = what was asked).</summary>
     public const string ReadKey = "@read";
 
+    /// <summary>6b fix 1: the CaptureEdit key of a turned photo (new = "Turned right").</summary>
+    public const string PhotoKey = "@photo";
+
     /// <summary>Part 6b: an earlier photo replaced by a turned copy moves to this sort order and up (kept, never shown).</summary>
     public const int ReplacedSortOrder = 100;
 
@@ -249,7 +252,7 @@ public class CaptureReview(AppDbContext db, AuditLogger audit, CaptureActions ac
     /// <summary>
     /// Part 6b: the browser turned the photo (90, 180 or 270 degrees clockwise) and sent the turned copy. It becomes the
     /// slip's photo (a new CaptureImage, so its address is new and no phone shows an old copy); the earlier photo and
-    /// its file are kept (sort order 100+). Then the slip is read again with its type (step 1 only when it has none).
+    /// its file are kept (sort order 100+). 6b fix 1: nothing is read again here (see <see cref="WeakRead"/>).
     /// </summary>
     public async Task<string?> TurnAsync(Capture c, byte[] photo, byte[]? thumb, int turn, int userId)
     {
@@ -300,8 +303,30 @@ public class CaptureReview(AppDbContext db, AuditLogger audit, CaptureActions ac
             LocationTime = current.LocationTime,
         });
 
-        var type = c.CaptureTypeId is int t ? await db.CaptureTypes.FirstOrDefaultAsync(x => x.Id == t) : null;
-        return await ReadAgainAsync(c, userId, type, TurnText(turn) + " and read again" + (type is null ? "" : " as " + type.Name));
+        // 6b fix 1: turning only saves the photo; the page asks to read it again when the read looks weak.
+        Edit(c, PhotoKey, null, TurnText(turn), userId, now);
+        audit.Add("CapturePhotoTurned", $"#{c.Id}: {TurnText(turn).ToLowerInvariant()}", c.CompanyId);
+        await db.SaveChangesAsync();
+        await actions.NotifyAsync(c);
+        return null;
+    }
+
+    /// <summary>
+    /// 6b fix 1: why the AI's read of this slip looks weak (empty = it looks fine): no type, a note (type not sure,
+    /// could not be read), open checks, or values read with low confidence. Shown after a turn to ask "read it again?".
+    /// </summary>
+    public static List<string> WeakRead(Capture c, int openChecks, int lowValues)
+    {
+        var why = new List<string>();
+        if (c.CaptureTypeId is null)
+            why.Add("the AI was not sure of the type");
+        else if (!string.IsNullOrWhiteSpace(c.ErrorMessage))
+            why.Add("the AI could not read it well");
+        if (openChecks > 0)
+            why.Add(openChecks == 1 ? "1 check is open" : openChecks + " checks are open");
+        if (lowValues > 0)
+            why.Add(lowValues == 1 ? "1 value was read with low confidence" : lowValues + " values were read with low confidence");
+        return why;
     }
 
     /// <summary>Slips being checked, oldest first (the review queue).</summary>

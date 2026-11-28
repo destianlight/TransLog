@@ -52,10 +52,13 @@
         {
             <div class="text-warning-emphasis text-truncate">@Icons.Svg("exclamation-triangle") @r.Note</div>
         }
-        @* Part 5c1: what the checks found. *@
-        @foreach (var f in r.Flags)
+        @* Part 5c1: what the checks found. 6b fix 1: only until the slip is approved or rejected (the review page keeps them). *@
+        @if (r.Status is not (CaptureStatus.Approved or CaptureStatus.Rejected))
         {
-            @FlagHtml.Line(f)
+            foreach (var f in r.Flags)
+            {
+                @FlagHtml.Line(f)
+            }
         }
         @if (r.Values.Count > 0)
         {

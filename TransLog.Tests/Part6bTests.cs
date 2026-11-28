@@ -114,19 +114,20 @@ public class Part6bTests(FakeAiApp f) : IClassFixture<FakeAiApp>
     }
 
     [Fact]
-    public async Task Turning_the_photo_keeps_the_original_and_reads_it_again_with_its_type()
+    public async Task Turning_the_photo_only_saves_it_and_asks_to_read_again_when_the_read_was_weak()
     {
         f.Fake.Reset();
         var owner = await _s.CompanyWithOwnerAsync("Turn Co", "owner@turn.test");
         var id = await Part5bFlow.OfficeUploadAsync(owner, null);
         var fuel = await FuelIdAsync();
-        await MakeReadAsync(id, fuel, null);
+        await MakeReadAsync(id, fuel, "Could not be read: the answer was cut off.");
         var url = $"/company/captures/{id}";
         var original = await Part5bFlow.InDbAsync(f.App, db => db.CaptureImages.IgnoreQueryFilters().SingleAsync(i => i.CaptureId == id));
 
         var page = await HtmlAsync(owner, url);
         Assert.Contains("data-turn-form", page);
-        Assert.Contains("Turn and read again", page);
+        Assert.Contains("Save turned photo", page);
+        Assert.DoesNotContain("askReadAgain", page);
         var token = Token.Match(page).Groups[1].Value;
 
         async Task<HttpResponseMessage> TurnAsync(int turn)
@@ -149,7 +150,6 @@ public class Part6bTests(FakeAiApp f) : IClassFixture<FakeAiApp>
         var bad = await TurnAsync(45);
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         Assert.Contains("Turn the photo first", await bad.Content.ReadAsStringAsync());
-        Assert.Equal(CaptureStatus.NeedsReview, (await LoadAsync(id)).Status);
 
         var ok = await TurnAsync(90);
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
@@ -169,15 +169,30 @@ public class Part6bTests(FakeAiApp f) : IClassFixture<FakeAiApp>
         Assert.True(File.Exists(Path.Combine(f.App.FilesRoot, original.FilePath))); // the original is kept
         Assert.True(File.Exists(Path.Combine(f.App.FilesRoot, turned.FilePath)));
 
+        // Saved only: still being checked, nothing read; the page asks once because the read was weak.
         var c = await LoadAsync(id);
+        Assert.Equal(CaptureStatus.NeedsReview, c.Status);
+        Assert.Equal(fuel, c.CaptureTypeId);
+        Assert.Empty(f.Fake.Asked);
+        var asked = await HtmlAsync(owner, url);
+        Assert.Contains("Photo turned and saved", asked);
+        Assert.Contains("id=\"askReadAgain\"", asked);
+        Assert.Contains("could not read it well", asked);
+        Assert.Contains("?handler=Again", asked);
+        Assert.Contains($"/files/capture/{turned.Id}", asked);
+        Assert.DoesNotContain("askReadAgain", await HtmlAsync(owner, url)); // only once
+        Assert.Contains($"/files/capture/{turned.Id}/thumb", await HtmlAsync(owner, "/company/captures"));
+        var edit = await Part5bFlow.InDbAsync(f.App, db => db.CaptureEdits.IgnoreQueryFilters().SingleAsync(e => e.CaptureId == id));
+        Assert.Equal((CaptureReview.PhotoKey, "Turned right"), (edit.FieldKey, edit.NewValue));
+
+        // Read again: with its own type (no step 1).
+        f.Fake.FuelSlip();
+        var again = await Scenario.PostToAsync(owner, url, url + "?handler=Again", new());
+        Assert.Equal(HttpStatusCode.Redirect, again.StatusCode);
+        c = await LoadAsync(id);
         Assert.Equal(CaptureStatus.Processing, c.Status);
         Assert.Equal(fuel, c.CaptureTypeId);
         Assert.Null(c.TypeChosenByUserId);
-        Assert.Contains($"/files/capture/{turned.Id}", await HtmlAsync(owner, url));
-        Assert.Contains($"/files/capture/{turned.Id}/thumb", await HtmlAsync(owner, "/company/captures"));
-
-        // Read with its type (no step 1).
-        f.Fake.FuelSlip();
         Assert.Equal(ReadOutcome.Read, await ProcessAsync(id));
         Assert.DoesNotContain(f.Fake.Asked, a => FakeVisionClient.IsDetect(a.Prompt));
         Assert.Equal(412.5m, (await LoadAsync(id)).Quantity);
@@ -185,14 +200,23 @@ public class Part6bTests(FakeAiApp f) : IClassFixture<FakeAiApp>
         // Read again from the start: step 1 runs again.
         f.Fake.Reset();
         f.Fake.FuelSlip();
-        var again = await Scenario.PostToAsync(owner, url, url + "?handler=Read", new());
-        Assert.Equal(HttpStatusCode.Redirect, again.StatusCode);
+        var start = await Scenario.PostToAsync(owner, url, url + "?handler=Read", new());
+        Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
         c = await LoadAsync(id);
         Assert.Equal(CaptureStatus.Processing, c.Status);
         Assert.Null(c.CaptureTypeId);
         Assert.Equal(ReadOutcome.Read, await ProcessAsync(id));
         Assert.Contains(f.Fake.Asked, a => FakeVisionClient.IsDetect(a.Prompt));
         Assert.Equal(fuel, (await LoadAsync(id)).CaptureTypeId);
+    }
+
+    [Fact]
+    public void A_read_looks_weak_without_a_type_with_a_note_open_checks_or_low_values()
+    {
+        Assert.Empty(CaptureReview.WeakRead(new Capture { CaptureTypeId = 1 }, 0, 0));
+        Assert.Equal(new[] { "the AI was not sure of the type" }, CaptureReview.WeakRead(new Capture(), 0, 0));
+        Assert.Equal(new[] { "the AI could not read it well", "2 checks are open", "1 value was read with low confidence" },
+            CaptureReview.WeakRead(new Capture { CaptureTypeId = 1, ErrorMessage = "Could not be read: x" }, 2, 1));
     }
 
     [Fact]

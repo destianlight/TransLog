@@ -146,9 +146,29 @@ public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview 
         var photo = await BytesAsync(form.Files["photo"], CaptureUpload.MaxPhotoBytes);
         var thumb = await BytesAsync(form.Files["thumb"], CaptureUpload.MaxThumbBytes);
         var error = photo is null ? "No turned photo was sent, or it is too big." : await review.TurnAsync(Slip, photo, thumb, turn, User.GetUserId()!.Value);
+        if (error is null)
+        {
+            // 6b fix 1: saved only; when the read looks weak the page asks once whether to read it again.
+            var why = CaptureReview.WeakRead(Slip, OpenChecks, Fields.Count(f => !f.Changed && f.Value is not null && f.Confidence == "low"));
+            TempData["Message"] = "Photo turned and saved.";
+            if (why.Count > 0)
+                TempData["AskReadAgain"] = string.Join(", ", why);
+        }
         if (Request.Headers["X-Requested-With"] == "fetch")
             return error is null ? new JsonResult(new { ok = true }) : new JsonResult(new { ok = false, error }) { StatusCode = 400 };
-        return await SentAsync(id, error);
+        if (error is not null)
+            return await SentAsync(id, error);
+        return RedirectToPage(new { id });
+    }
+
+    /// <summary>6b fix 1: read again with the slip's own type (after a turn); without a type the AI finds it.</summary>
+    public async Task<IActionResult> OnPostAgainAsync(int id)
+    {
+        if (!await LoadAsync(id) || !CanReview)
+            return NotFound();
+        var type = Slip.CaptureTypeId is int t ? (await review.TypesAsync(Slip.CompanyId)).FirstOrDefault(x => x.Id == t) ?? Slip.CaptureType : null;
+        var what = "Read again with the turned photo" + (type is null ? "" : " as " + type.Name);
+        return await SentAsync(id, await review.ReadAgainAsync(Slip, User.GetUserId()!.Value, type, what));
     }
 
     private static async Task<byte[]?> BytesAsync(IFormFile? file, int max)
@@ -318,6 +338,7 @@ public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview 
             .Select(e => new EditView(e.At, Name(e.UserId), e.ByDriver,
                 e.FieldKey == CaptureReview.VehicleKey ? "Vehicle" : e.FieldKey == CaptureReview.DriverKey ? "Driver"
                     : e.FieldKey == CaptureReview.ReadKey ? "Read again"
+                    : e.FieldKey == CaptureReview.PhotoKey ? "Photo"
                     : labels.TryGetValue(e.FieldKey, out var l) ? l : e.FieldKey,
                 e.OldValue, e.NewValue))
             .ToList();
