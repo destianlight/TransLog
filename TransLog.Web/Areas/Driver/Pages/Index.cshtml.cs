@@ -21,6 +21,11 @@ public class IndexModel(AppDbContext db, LinkService links) : PageModel
     /// <summary>Profile photo (Part 4c); null shows the initials and "Add your photo".</summary>
     public string? PhotoPath { get; private set; }
 
+    /// <summary>Part 6a: his slips the office rejected in the last <see cref="RejectedDays"/> days.</summary>
+    public int Rejected { get; private set; }
+
+    public const int RejectedDays = 7;
+
     public async Task OnGetAsync()
     {
         CompanyName = User.GetCompanyName();
@@ -35,5 +40,9 @@ public class IndexModel(AppDbContext db, LinkService links) : PageModel
             PhotoPath = driver.PhotoPath;
             Current = await links.CurrentAsync(driver.Id);
         }
+
+        var since = DateTime.UtcNow.AddDays(-RejectedDays);
+        Rejected = await db.Captures.CountAsync(c => (c.CapturedByUserId == userId || c.Driver!.UserId == userId)
+            && c.Status == CaptureStatus.Rejected && c.ReviewedAt >= since);
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
 using TransLog.Web.Data;
 using TransLog.Web.Security;
 
@@ -19,12 +20,16 @@ public class IndexModel(AppDbContext db) : PageModel
     /// <summary>The Owner, Admins and Capturers add photos on the office Capture page (Part 4b).</summary>
     public bool CanCapture => User.IsInRole(Roles.Owner) || User.IsInRole(Roles.Admin) || User.IsInRole(Roles.Capturer);
 
+    /// <summary>Part 6a: slips being checked.</summary>
+    public int ToCheck { get; private set; }
+
     public async Task<IActionResult> OnGetAsync()
     {
         if (User.GetCompanyId() is not int companyId || await db.Companies.FindAsync(companyId) is not { } company)
             return NotFound();
 
         CompanyName = company.Name;
+        ToCheck = await db.Captures.CountAsync(c => c.Status == CaptureStatus.NeedsReview);
         return Page();
     }
 }

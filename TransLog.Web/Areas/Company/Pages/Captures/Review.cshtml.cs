@@ -1,0 +1,301 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore;
+using TransLog.Web.Ai;
+using TransLog.Web.Captures;
+using TransLog.Web.Data;
+using TransLog.Web.Security;
+
+namespace TransLog.Web.Areas.CompanyArea.Pages.Captures;
+
+/// <summary>
+/// Part 6a: the office review page for one slip, opened from the Captures list: the photo beside a form drawn from the
+/// type's fields, the AI's confidence on filled fields, the check lines with what to do, vehicle and driver, the edit
+/// history, and Approve / Reject (each also "and next"). Every office role may open it; Owner, Admin and Capturer may
+/// change it (Viewers see it read-only, their posts are not found). Other companies' slips are not found.
+/// </summary>
+public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview review) : PageModel
+{
+    /// <summary>One field of the type with its value now, what the AI read, its confidence and who changed it.</summary>
+    public sealed record FieldView(PromptField Field, string? Value, string? AiValue, string? Confidence, string? ChangedBy, List<FlagView> Flags)
+    {
+        public bool Changed => ChangedBy is not null;
+    }
+
+    /// <summary>One line of the edit history: when, who, what, old → new.</summary>
+    public sealed record EditView(DateTime At, string Who, bool ByDriver, string Label, string? Old, string? New);
+
+    /// <summary>A check line with its explanation.</summary>
+    public sealed record CheckView(FlagView Flag, string? FieldKey, string Explain);
+
+    public Capture Slip { get; private set; } = null!;
+
+    public int? ImageId { get; private set; }
+
+    public CaptureImage? Image { get; private set; }
+
+    public string? TypeName { get; private set; }
+
+    public string? Vehicle { get; private set; }
+
+    public string? Driver { get; private set; }
+
+    public string SentBy { get; private set; } = "";
+
+    public string? ReviewedBy { get; private set; }
+
+    public List<FieldView> Fields { get; private set; } = [];
+
+    public List<CheckView> Checks { get; private set; } = [];
+
+    public List<EditView> History { get; private set; } = [];
+
+    public List<SelectListItem> VehicleChoices { get; private set; } = [];
+
+    public List<SelectListItem> DriverChoices { get; private set; } = [];
+
+    /// <summary>Owner, Admin or Capturer (Viewers only look).</summary>
+    public bool CanReview { get; private set; }
+
+    /// <summary>Being checked and the user may review: the form and the buttons are shown.</summary>
+    public bool Editable { get; private set; }
+
+    public bool CanApprove { get; private set; }
+
+    /// <summary>The next slip to check (Skip); null when this is the only one.</summary>
+    public int? NextId { get; private set; }
+
+    /// <summary>Other slips being checked.</summary>
+    public int MoreToCheck { get; private set; }
+
+    public int OpenChecks => Checks.Count(c => c.Flag.Level == CheckLevel.Check);
+
+    public List<string> Errors { get; private set; } = [];
+
+    /// <summary>The reject form after an error.</summary>
+    public RejectReason? Reason { get; private set; }
+
+    public string? Note { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(int id)
+    {
+        if (!await LoadAsync(id))
+            return NotFound();
+        return Page();
+    }
+
+    public Task<IActionResult> OnPostSaveAsync(int id) => SaveThenAsync(id, approve: false, next: false);
+
+    public Task<IActionResult> OnPostApproveAsync(int id, bool next) => SaveThenAsync(id, approve: true, next);
+
+    public async Task<IActionResult> OnPostRejectAsync(int id, int? reason, string? note, bool next)
+    {
+        if (!await LoadAsync(id) || !CanReview)
+            return NotFound();
+        RejectReason? r = reason is int n && Enum.IsDefined(typeof(RejectReason), n) ? (RejectReason)n : null;
+        var error = await review.RejectAsync(Slip, User.GetUserId()!.Value, r, note);
+        if (error is not null)
+        {
+            Errors.Add(error);
+            Reason = r;
+            Note = note;
+            return Page();
+        }
+        return await AfterAsync(id, next, "Rejected.");
+    }
+
+    /// <summary>Saves vehicle, driver and values (nothing when one value is wrong), then approves when asked.</summary>
+    private async Task<IActionResult> SaveThenAsync(int id, bool approve, bool next)
+    {
+        if (!await LoadAsync(id) || !CanReview)
+            return NotFound();
+        if (!CaptureReview.Reviewable(Slip))
+        {
+            Errors.Add(await review.AlreadyAsync(Slip));
+            return Page();
+        }
+
+        var userId = User.GetUserId()!.Value;
+        var input = new Dictionary<string, string?>();
+        foreach (var f in Fields)
+        {
+            if (Request.Form.TryGetValue("v." + f.Field.Key, out var posted))
+                input[f.Field.Key] = posted.ToString();
+        }
+        var changed = 0;
+        if (input.Count > 0 && Slip.CaptureTypeId is not null)
+        {
+            var (errors, count) = await actions.SaveValuesAsync(Slip, Fields.Select(f => f.Field).ToList(), input, userId, byDriver: false);
+            if (errors.Count > 0)
+            {
+                Errors = errors;
+                Fields = Fields.Select(f => f with { Value = input.TryGetValue(f.Field.Key, out var v) ? v : f.Value }).ToList();
+                return Page();
+            }
+            changed = count;
+        }
+
+        if (Request.Form.ContainsKey("vehicleId") || Request.Form.ContainsKey("driverId"))
+        {
+            var vehicleId = Request.Form.ContainsKey("vehicleId") ? ParseId(Request.Form["vehicleId"]) : Slip.VehicleId;
+            var driverId = Request.Form.ContainsKey("driverId") ? ParseId(Request.Form["driverId"]) : Slip.DriverId;
+            var linksChanged = vehicleId != Slip.VehicleId || driverId != Slip.DriverId;
+            if (await review.SetLinksAsync(Slip, vehicleId, driverId, userId) is string linkError)
+            {
+                Errors.Add(linkError);
+                return Page();
+            }
+            if (linksChanged)
+                changed++;
+        }
+
+        if (!approve)
+        {
+            TempData["Message"] = changed == 0 ? "Nothing changed." : "Saved.";
+            return RedirectToPage(new { id });
+        }
+        if (await review.ApproveAsync(Slip, userId) is string error)
+        {
+            Errors.Add(error);
+            await LoadAsync(id);
+            return Page();
+        }
+        return await AfterAsync(id, next, "Approved.");
+    }
+
+    /// <summary>"and next": the next slip to check, or the list when none are left. Else this slip again.</summary>
+    private async Task<IActionResult> AfterAsync(int id, bool next, string done)
+    {
+        if (!next)
+        {
+            TempData["Message"] = done;
+            return RedirectToPage(new { id });
+        }
+        var nextId = await review.NextAsync(id, Slip.ReceivedAt);
+        if (nextId is int n)
+        {
+            TempData["Message"] = done + " #" + id.ToString(CultureInfo.InvariantCulture) + " is done; here is the next slip.";
+            return RedirectToPage(new { id = n });
+        }
+        TempData["Message"] = done + " All slips are checked.";
+        return LocalRedirect("/company/captures");
+    }
+
+    private static int? ParseId(string? text) =>
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null;
+
+    private async Task<bool> LoadAsync(int id)
+    {
+        // The tenant filter keeps it to this company.
+        var slip = await db.Captures
+            .Include(c => c.CaptureType)
+            .Include(c => c.Vehicle)
+            .Include(c => c.Driver)
+            .Include(c => c.Images)
+            .FirstOrDefaultAsync(c => c.Id == id);
+        if (slip is null)
+            return false;
+
+        Slip = slip;
+        Image = slip.Images.OrderBy(i => i.SortOrder).FirstOrDefault();
+        ImageId = Image?.Id;
+        TypeName = slip.CaptureType?.Name;
+        Vehicle = slip.Vehicle?.RegistrationNo;
+        Driver = slip.Driver is { } d ? d.FirstName + " " + d.Surname : null;
+        CanReview = CaptureReview.MayReview(User);
+        Editable = CanReview && CaptureReview.Reviewable(slip);
+        CanApprove = CanReview && CaptureReview.MayApprove(slip);
+
+        // Names of this company's users only (AppUser has no tenant filter).
+        var edits = await db.CaptureEdits.AsNoTracking().Where(e => e.CaptureId == id).OrderBy(e => e.At).ThenBy(e => e.Id).ToListAsync();
+        var userIds = edits.Select(e => e.UserId).Append(slip.CapturedByUserId)
+            .Concat(slip.ReviewedByUserId is int r ? new[] { r } : Array.Empty<int>()).Distinct().ToList();
+        var names = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id) && u.CompanyId == slip.CompanyId)
+            .ToDictionaryAsync(u => u.Id, u => u.FullName);
+        string Name(int userId) => names.TryGetValue(userId, out var n) ? n : "someone";
+        SentBy = Name(slip.CapturedByUserId);
+        ReviewedBy = slip.ReviewedByUserId is int rb ? Name(rb) : null;
+
+        // Checks: "#12" links to the other slip's review page.
+        var flags = await db.CaptureFlags.AsNoTracking().Where(f => f.CaptureId == id)
+            .OrderBy(f => f.Level).ThenBy(f => f.Id).ToListAsync();
+        Checks = flags.Select(f => new CheckView(
+                new FlagView(f.Level, f.Message, f.OtherCaptureId,
+                    f.OtherCaptureId is int o ? "/company/captures/" + o.ToString(CultureInfo.InvariantCulture) : null),
+                f.FieldKey, CaptureReview.Explain(f.Rule)))
+            .ToList();
+
+        // Fields with the AI's value and confidence (from AiRawJson, never edited) and who changed them since.
+        var fields = PromptRules.FieldsFromJson(slip.CaptureType?.FieldsJson);
+        var ai = AiValues(fields, slip.AiRawJson);
+        var data = CaptureReader.ReadDataJson(slip.DataJson);
+        Fields = fields.Select(f =>
+            {
+                var mine = edits.Where(e => e.FieldKey == f.Key).ToList();
+                ai.TryGetValue(f.Key, out var read);
+                var last = mine.LastOrDefault();
+                return new FieldView(f,
+                    data.TryGetValue(f.Key, out var v) ? v : null,
+                    mine.Count > 0 ? mine[0].OldValue : read?.Value,
+                    read?.Confidence,
+                    last is null ? null : Name(last.UserId) + (last.ByDriver ? " (driver)" : ""),
+                    Checks.Where(c => c.FieldKey == f.Key).Select(c => c.Flag).ToList());
+            })
+            .ToList();
+
+        var labels = fields.ToDictionary(f => f.Key, f => f.Label);
+        History = edits.OrderByDescending(e => e.At).ThenByDescending(e => e.Id)
+            .Select(e => new EditView(e.At, Name(e.UserId), e.ByDriver,
+                e.FieldKey == CaptureReview.VehicleKey ? "Vehicle" : e.FieldKey == CaptureReview.DriverKey ? "Driver"
+                    : labels.TryGetValue(e.FieldKey, out var l) ? l : e.FieldKey,
+                e.OldValue, e.NewValue))
+            .ToList();
+
+        if (Editable)
+        {
+            VehicleChoices = await db.Vehicles.AsNoTracking()
+                .Where(v => v.IsActive || v.Id == slip.VehicleId)
+                .OrderBy(v => v.RegistrationNo)
+                .Select(v => new SelectListItem(v.IsActive ? v.RegistrationNo : v.RegistrationNo + " (off)", v.Id.ToString(), v.Id == slip.VehicleId))
+                .ToListAsync();
+            DriverChoices = await db.Drivers.AsNoTracking()
+                .Where(x => x.IsActive || x.Id == slip.DriverId)
+                .OrderBy(x => x.FirstName).ThenBy(x => x.Surname)
+                .Select(x => new SelectListItem(x.IsActive ? x.FirstName + " " + x.Surname : x.FirstName + " " + x.Surname + " (off)", x.Id.ToString(), x.Id == slip.DriverId))
+                .ToListAsync();
+        }
+
+        if (slip.Status == CaptureStatus.NeedsReview)
+        {
+            NextId = await review.NextAsync(id, slip.ReceivedAt);
+            MoreToCheck = await db.Captures.CountAsync(c => c.Status == CaptureStatus.NeedsReview && c.Id != id);
+        }
+        return true;
+    }
+
+    /// <summary>The AI's value and confidence per field key, from step 2's answer (empty when it cannot be read).</summary>
+    public static Dictionary<string, ReadValue> AiValues(List<PromptField> fields, string? aiRawJson)
+    {
+        if (string.IsNullOrWhiteSpace(aiRawJson) || fields.Count == 0)
+            return new();
+        try
+        {
+            var read = new SlipRead();
+            SlipReader.ReadFields(read, fields, aiRawJson);
+            return read.Values.ToDictionary(v => v.Key);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return new();
+        }
+    }
+
+    public static string Day(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    public static string Time(DateTime utc) => AppCulture.ToSast(utc).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>The value for a date box (yyyy-MM-dd), or empty when it is not a date.</summary>
+    public static string DateBox(string? value) => SlipReader.Date(value) is DateOnly d ? Day(d) : "";
+}

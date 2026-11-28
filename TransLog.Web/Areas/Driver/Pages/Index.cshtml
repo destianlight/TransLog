@@ -32,6 +32,14 @@
             </div>
         }
 
+        @if (Model.Rejected > 0)
+        {
+            @* Part 6a: slips the office rejected this week. *@
+            <a class="alert alert-danger d-block text-decoration-none mb-3" href="/driver/slips?show=done" data-rejected>
+                @Icons.Svg("exclamation-triangle") @(Model.Rejected == 1 ? "1 slip was rejected by the office." : Model.Rejected + " slips were rejected by the office.") <span class="alert-link">See why</span>
+            </a>
+        }
+
         <div class="d-grid gap-3">
             <a class="tl-card tl-card-link tl-bigbtn" asp-page="/Capture">
                 @Icons.Svg("camera")

@@ -62,7 +62,8 @@
            (also a phone in "desktop site" mode). *@
         <nav class="navbar navbar-expand-lg" aria-label="Main">
             <div class="container">
-                <a class="navbar-brand tl-brand" asp-area="" asp-page="/Index">
+                @* Part 6a: signed in, the logo goes to the home page of your own area (/go sends each user there). *@
+                <a class="navbar-brand tl-brand" href="@(signedIn ? "/go" : "/")">
                     <svg class="tl-mark" aria-hidden="true"><use href="@(Icons.Sprite)#tl-mark"></use></svg>
                     <span>Trans<span class="tl-accent">Log</span></span>
                 </a>

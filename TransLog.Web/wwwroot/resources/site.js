@@ -43,8 +43,10 @@ document.querySelectorAll('[data-share]').forEach(function (box) {
 // Confirm before sending (5d fix 2): a form with data-confirm="question" asks in a Bootstrap modal instead of the
 // browser's own confirm box. Optional data-confirm-title and data-confirm-ok (the button text). Listens on the
 // document, so rows added later by the live lists (page-capture-live.js) work too. Text is set with textContent.
+// Part 6a: the attributes may also sit on one submit button (only that button asks; an empty data-confirm does not);
+// the button is pressed again after OK, so its formaction, name and value are sent.
 (function () {
-    var modal = null, pending = null;
+    var modal = null, pending = null, pendingButton = null;
 
     function box() {
         var el = document.getElementById('tlConfirm');
@@ -65,31 +67,67 @@ document.querySelectorAll('[data-share]').forEach(function (box) {
             '</div></div>';
         document.body.appendChild(el);
         el.querySelector('[data-confirm-yes]').addEventListener('click', function () {
-            var form = pending;
+            var form = pending, button = pendingButton;
             pending = null;
+            pendingButton = null;
             modal.hide();
             if (!form) return;
             form.dataset.confirmed = 'true';
-            if (form.requestSubmit) form.requestSubmit(); else form.submit();
+            if (form.requestSubmit) form.requestSubmit(button || undefined); else form.submit();
         });
-        el.addEventListener('hidden.bs.modal', function () { pending = null; });
+        el.addEventListener('hidden.bs.modal', function () { pending = null; pendingButton = null; });
         modal = bootstrap.Modal.getOrCreateInstance(el);
         return el;
     }
 
     document.addEventListener('submit', function (e) {
         var form = e.target;
-        if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-confirm')) return;
+        if (!(form instanceof HTMLFormElement)) return;
+        var button = e.submitter && e.submitter.hasAttribute('data-confirm') ? e.submitter : null;
+        var asker = button || (form.hasAttribute('data-confirm') ? form : null);
+        if (!asker || !asker.getAttribute('data-confirm')) return;
         if (form.dataset.confirmed === 'true') {
             delete form.dataset.confirmed;
             return;
         }
         e.preventDefault();
         var el = box();
-        el.querySelector('#tlConfirmTitle').textContent = form.getAttribute('data-confirm-title') || 'Please confirm';
-        el.querySelector('[data-confirm-text]').textContent = form.getAttribute('data-confirm');
-        el.querySelector('[data-confirm-yes]').textContent = form.getAttribute('data-confirm-ok') || 'OK';
+        el.querySelector('#tlConfirmTitle').textContent = asker.getAttribute('data-confirm-title') || 'Please confirm';
+        el.querySelector('[data-confirm-text]').textContent = asker.getAttribute('data-confirm');
+        el.querySelector('[data-confirm-yes]').textContent = asker.getAttribute('data-confirm-ok') || 'OK';
         pending = form;
+        pendingButton = button;
         modal.show();
+    });
+})();
+
+// Part 6a: send a form without reloading the page. A form with data-ajax="remove" is posted with fetch (after any
+// data-confirm above); when the server answers {"ok": true} the row around it ([data-row], else the form) leaves the
+// page, and an empty #liveList shows #liveEmpty. The server sees the header X-Requested-With: fetch and answers
+// JSON instead of a redirect. Any other answer (an error, an old server) falls back to a normal post.
+(function () {
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (e.defaultPrevented || !(form instanceof HTMLFormElement) || form.getAttribute('data-ajax') !== 'remove' || !window.fetch) return;
+        e.preventDefault();
+        var buttons = form.querySelectorAll('button');
+        buttons.forEach(function (b) { b.disabled = true; });
+        var token = document.querySelector('input[name=__RequestVerificationToken]');
+        var data = new FormData(form);
+        if (!data.has('__RequestVerificationToken') && token) data.append('__RequestVerificationToken', token.value);
+        fetch(form.action, { method: 'POST', body: data, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (answer) {
+                if (!answer || !answer.ok) throw new Error('not ok');
+                var row = form.closest('[data-row]') || form;
+                row.remove();
+                var list = document.getElementById('liveList'), empty = document.getElementById('liveEmpty');
+                if (list && empty) empty.hidden = list.querySelector('[data-row]') !== null;
+            })
+            .catch(function () {
+                buttons.forEach(function (b) { b.disabled = false; });
+                form.removeAttribute('data-ajax');
+                form.submit();
+            });
     });
 })();

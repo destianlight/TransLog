@@ -15,7 +15,7 @@ namespace TransLog.Web.Areas.CompanyArea.Pages.Captures;
 /// and rows are fetched again one by one when a live message arrives.
 /// The tenant filter keeps it to this company.
 /// </summary>
-public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
+public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview review) : PageModel
 {
     public const int PageSize = 25;
 
@@ -52,6 +52,9 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
 
         /// <summary>Part 5c1: not read because the same photo was sent before; Read anyway (Owner, Admin, Capturer).</summary>
         public bool CanReadAnyway { get; init; }
+
+        /// <summary>Part 6a: why it was rejected (the driver sees the same words).</summary>
+        public string? RejectText { get; init; }
     }
 
     /// <summary>Part 5b2: Owner, Admin and Capturer may remove and restore slips (not Viewers).</summary>
@@ -83,6 +86,9 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
 
     public bool HasNext { get; private set; }
 
+    /// <summary>Part 6a: slips being checked ("To check: N · Start").</summary>
+    public int ToCheck { get; private set; }
+
     public bool Filtered => Show != CaptureShow.All || From is not null || To is not null || DriverId is not null || VehicleId is not null || SlipId is not null;
 
     public async Task OnGetAsync(string? show, string? from, string? to, int? driverId, int? vehicleId, int p = 1, int? slip = null)
@@ -101,6 +107,17 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
             Rows.RemoveAt(Rows.Count - 1);
 
         await LoadChoicesAsync();
+        ToCheck = await review.ToCheckAsync();
+    }
+
+    /// <summary>Part 6a: "Start" opens the oldest slip being checked; none left → the list.</summary>
+    public async Task<IActionResult> OnGetNextAsync()
+    {
+        var first = await review.Queue().Select(c => (int?)c.Id).FirstOrDefaultAsync();
+        if (first is int id)
+            return LocalRedirect("/company/captures/" + id.ToString(CultureInfo.InvariantCulture));
+        TempData["Message"] = "There are no slips to check.";
+        return LocalRedirect("/company/captures");
     }
 
     private void ReadFilters(string? show, string? from, string? to, int? driverId, int? vehicleId, int p, int? slip = null)
@@ -168,7 +185,7 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
         if (!CanRemove || await db.Captures.FirstOrDefaultAsync(c => c.Id == id) is not { } capture)
             return NotFound();
         await actions.RemoveAsync(capture, User.GetUserId()!.Value, byDriver: false);
-        return BackTo(back);
+        return Ajax ? new JsonResult(new { ok = true }) : BackTo(back);
     }
 
     public async Task<IActionResult> OnPostRestoreAsync(int id, string? back)
@@ -176,7 +193,7 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
         if (!CanRemove || await db.Captures.FirstOrDefaultAsync(c => c.Id == id) is not { } capture)
             return NotFound();
         await actions.RestoreAsync(capture);
-        return BackTo(back);
+        return Ajax ? new JsonResult(new { ok = true }) : BackTo(back);
     }
 
     /// <summary>Part 5c1: read a slip that was skipped because the same photo was sent before.</summary>
@@ -187,6 +204,9 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
         await actions.ReadAnywayAsync(capture);
         return BackTo(back);
     }
+
+    /// <summary>Part 6a: sent by site.js (data-ajax): answer {"ok": true} instead of a redirect; the row leaves the page.</summary>
+    private bool Ajax => Request.Headers["X-Requested-With"] == "fetch";
 
     private IActionResult BackTo(string? back) =>
         LocalRedirect("/company/captures" + (back is { Length: > 1 } b && b[0] == '?' && !b.Contains('\\') ? b : ""));
@@ -218,6 +238,8 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
                 c.RemovedAt,
                 c.RemovedByUserId,
                 NotRead = c.Status == CaptureStatus.NeedsReview && c.AiReadAt == null && c.ErrorMessage == CaptureChecks.NotReadNote,
+                c.RejectReason,
+                c.ReviewNote,
             })
             .ToListAsync();
 
@@ -252,6 +274,7 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
             Back = Back,
             Flags = flags[r.Id].ToList(),
             CanReadAnyway = CanRemove && r.NotRead,
+            RejectText = r.Status == CaptureStatus.Rejected ? CaptureReview.ReasonText(r.RejectReason, r.ReviewNote) : null,
         }).ToList();
     }
 

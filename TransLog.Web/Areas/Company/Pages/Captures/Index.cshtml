@@ -16,6 +16,22 @@
             }
         </div>
 
+        @if (TempData["Message"] is string message)
+        {
+            <div class="alert alert-success py-2">@message</div>
+        }
+        @* Part 6a: the review queue, oldest first. *@
+        @if (Model.ToCheck > 0)
+        {
+            <div class="tl-card p-2 px-3 mb-2 d-flex align-items-center gap-2" data-to-check>
+                <span class="me-auto">@Icons.Svg("list-check") @("To check: " + Model.ToCheck)</span>
+                @if (canCapture)
+                {
+                    <a class="btn btn-sm btn-tl" href="/company/captures?handler=Next">Start &rarr;</a>
+                }
+            </div>
+        }
+
         @* Part 5b: shown by page-capture-live.js when new slips arrive while the list is open. *@
         <div id="liveNew" class="alert alert-info py-2 px-3 small mb-2" data-live="/company/captures?handler=Row&amp;id="
              data-insert="@(Model.PageNo == 1 && Model.Show != CaptureShow.Removed ? "1" : "0")" data-drop-removed="@(Model.Show == CaptureShow.Removed ? "0" : "1")" hidden>

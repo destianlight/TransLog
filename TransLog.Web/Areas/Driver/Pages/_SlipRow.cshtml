@@ -31,7 +31,11 @@
             @if (s.Source == ImageSource.Office) { <span> · added by the office</span> }
             else if (!s.HasLocation) { <span> · no location</span> }
         </div>
-        @if (s.HasChecks)
+        @if (s.Status == CaptureStatus.Rejected)
+        {
+            <a class="text-danger-emphasis d-block text-decoration-none" href="/driver/slips/@s.CaptureId" data-rejected>@("Rejected: " + CaptureReview.ReasonText(s.RejectReason, s.ReviewNote))</a>
+        }
+        else if (s.HasChecks && s.Status == CaptureStatus.NeedsReview)
         {
             <a class="text-warning-emphasis d-block text-decoration-none" href="/driver/slips/@s.CaptureId" data-flag="check">@Icons.Svg("exclamation-triangle") Please check</a>
         }

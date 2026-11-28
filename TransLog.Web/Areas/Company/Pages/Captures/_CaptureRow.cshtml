@@ -12,7 +12,8 @@
 <div class="@css" data-row="@r.CaptureId" data-status="@((int)r.Status)">
     @if (r.ImageId is int imageId)
     {
-        <a href="/files/capture/@imageId" target="_blank" class="tl-thumb flex-shrink-0">
+        @* Part 6a: the photo and the date open the review page. *@
+        <a href="/company/captures/@r.CaptureId" class="tl-thumb flex-shrink-0" aria-label="Open slip">
             <img src="/files/capture/@imageId/thumb" alt="Slip photo" width="64" height="85" loading="lazy"
                  class="rounded object-fit-cover bg-body-tertiary" />
         </a>
@@ -20,12 +21,12 @@
     <div class="small flex-grow-1 min-w-0">
         @if (r.EventDate is DateOnly ed)
         {
-            <div class="fw-semibold">@("Slip " + IndexModel.Day(ed))</div>
+            <a class="fw-semibold d-block text-body text-decoration-none" href="/company/captures/@r.CaptureId">@("Slip " + IndexModel.Day(ed))</a>
             <div class="tl-photo-date text-body-secondary">@("Photo " + AppCulture.ToSast(r.CapturedAt).ToString("yyyy-MM-dd HH:mm"))</div>
         }
         else
         {
-            <div class="fw-semibold">@AppCulture.ToSast(r.CapturedAt).ToString("yyyy-MM-dd HH:mm")</div>
+            <a class="fw-semibold d-block text-body text-decoration-none" href="/company/captures/@r.CaptureId">@AppCulture.ToSast(r.CapturedAt).ToString("yyyy-MM-dd HH:mm")</a>
         }
         <div class="text-truncate">@(r.Driver ?? "No driver") · @(r.Vehicle ?? "No vehicle")</div>
         <div class="text-body-secondary text-truncate">
@@ -42,6 +43,10 @@
         @if (r.TypeName is not null || r.EventDate is not null)
         {
             <div data-read="@r.CaptureId"><strong>@(r.TypeName ?? "Type not sure")</strong></div>
+        }
+        @if (r.Status == CaptureStatus.Rejected && r.RejectText is not null)
+        {
+            <div class="text-danger-emphasis text-truncate">@("Rejected: " + r.RejectText)</div>
         }
         @if (r.Note is not null)
         {
@@ -79,13 +84,17 @@
             <div class="mt-1 text-end">
                 @if (removed)
                 {
-                    <form method="post" asp-page="/Captures/Index" asp-page-handler="Restore" asp-route-id="@r.CaptureId" class="d-inline">
+                    <form method="post" asp-page="/Captures/Index" asp-page-handler="Restore" asp-route-id="@r.CaptureId" class="d-inline" data-ajax="remove">
                         <input type="hidden" name="back" value="@back" />
                         <button type="submit" class="btn btn-sm btn-outline-secondary">@Icons.Svg("arrow-counterclockwise") Restore</button>
                     </form>
                 }
                 else
                 {
+                    if (r.Status == CaptureStatus.NeedsReview)
+                    {
+                        <a class="btn btn-sm btn-tl" href="/company/captures/@r.CaptureId">@Icons.Svg("check-lg") Check</a>
+                    }
                     if (r.CanReadAnyway)
                     {
                         <form method="post" asp-page="/Captures/Index" asp-page-handler="Read" asp-route-id="@r.CaptureId" class="d-inline">
@@ -93,7 +102,7 @@
                             <button type="submit" class="btn btn-sm btn-outline-secondary">@Icons.Svg("lightning-charge-fill") Read anyway</button>
                         </form>
                     }
-                    <form method="post" asp-page="/Captures/Index" asp-page-handler="Remove" asp-route-id="@r.CaptureId" class="d-inline"
+                    <form method="post" asp-page="/Captures/Index" asp-page-handler="Remove" asp-route-id="@r.CaptureId" class="d-inline" data-ajax="remove"
                           data-confirm="Use this for a wrong photo or a slip sent twice. You can restore it under Removed." data-confirm-title="Remove this slip?" data-confirm-ok="Remove">
                         <input type="hidden" name="back" value="@back" />
                         <button type="submit" class="btn btn-sm btn-outline-danger">@Icons.Svg("trash") Remove</button>

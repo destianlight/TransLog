@@ -300,9 +300,16 @@ Answer in json exactly in this shape …
         </ul>
         <p>When the same photo and the same slip point at the same earlier slip, only "Same photo" is shown. The checks run again when the driver corrects a value, when a slip is removed or restored, and once for slips from before 5c. A slip never changes the vehicle's odometer on the vehicle page.</p>
 
-        <h2 id="later" class="h4 mt-5">17. What comes later</h2>
+        <h2 id="review" class="h4 mt-5">17. The office review (Part 6a)</h2>
         <ul class="small">
-            <li><strong>Part 6:</strong> the review page: correct, approve or reject the slips waiting in Being checked.</li>
+            <li>Companies check every read slip on its own page (Captures › tap the photo, or <strong>To check · Start</strong>): the photo beside the values, the AI's confidence on each filled value, each check line with what to do, vehicle and driver.</li>
+            <li>Corrections go to the values and the core columns and are kept per value with who changed them; <strong>AiRawJson is never changed</strong>, so the AI's answer stays to compare with (accuracy per field and per provider later).</li>
+            <li><strong>Approve</strong> (needs a type) or <strong>Reject</strong> with a reason, each also "and next" (oldest slip first). The driver sees the outcome and the reason on his phone.</li>
+        </ul>
+
+        <h2 id="later" class="h4 mt-5">18. What comes later</h2>
+        <ul class="small">
+            <li><strong>Part 6b:</strong> choose the type for "Type not sure" and read it again, and turn the photo and read it again.</li>
             <li><strong>Part 7:</strong> the full type editor (choice lists, vehicle and driver pickers), companies' own types, and photo checks such as "Is an open diesel cap visible?".</li>
         </ul>
     </div>

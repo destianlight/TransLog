@@ -159,6 +159,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
             e.HasIndex(c => new { c.CompanyId, c.EventDate });
             e.HasIndex(c => new { c.Status, c.AiNextTryAt });
             e.HasIndex(c => c.AiReadAt);
+
+            // Part 6a: the review queue ("To check", Approve and next: oldest first).
+            e.HasIndex(c => new { c.CompanyId, c.Status, c.ReceivedAt });
         });
 
         b.Entity<CaptureImage>(e =>

@@ -196,7 +196,8 @@ public class CaptureActions(AppDbContext db, AuditLogger audit, AiQueue queue, C
 
     private static string? Cut(string? s) => s is { Length: > MaxValue } ? s[..MaxValue] : s;
 
-    private async Task NotifyAsync(Capture c)
+    /// <summary>Tells the office and the driver's phone that the slip changed (live lists, review page).</summary>
+    public async Task NotifyAsync(Capture c)
     {
         var driverUserId = c.DriverId is int d
             ? await db.Drivers.IgnoreQueryFilters().Where(x => x.Id == d && x.CompanyId == c.CompanyId).Select(x => x.UserId).FirstOrDefaultAsync()

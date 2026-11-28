@@ -1,0 +1,307 @@
+@page "/company/captures/{id:int}"
+@model TransLog.Web.Areas.CompanyArea.Pages.Captures.ReviewModel
+@using TransLog.Web.Captures
+@using TransLog.Web.Areas.CompanyArea.Pages.Captures
+@{
+    var s = Model.Slip;
+    ViewData["Title"] = "Slip #" + s.Id;
+    var url = "/company/captures/" + s.Id;
+    var img = Model.Image;
+    var reviewing = s.Status == CaptureStatus.NeedsReview;
+}
+
+<section class="tl-section pt-4">
+    <div class="container" style="max-width: 1140px" data-review="@s.Id">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <a class="btn btn-sm btn-outline-secondary" href="/company/captures">&larr; Captures</a>
+            <h1 class="tl-h2 mb-0 ms-1 me-auto">@((Model.TypeName ?? "Slip") + " #" + s.Id)</h1>
+            @if (reviewing && Model.MoreToCheck > 0)
+            {
+                <span class="small text-body-secondary" data-more>@(Model.MoreToCheck == 1 ? "1 more to check" : Model.MoreToCheck + " more to check")</span>
+            }
+            @if (reviewing && Model.NextId is int skip)
+            {
+                <a class="btn btn-sm btn-outline-secondary" href="@("/company/captures/" + skip)" data-skip>Skip &rarr;</a>
+            }
+        </div>
+
+        @* Shown by page-review.js when someone else changes this slip while you have typed something. *@
+        <div id="reviewChanged" class="alert alert-info py-2 px-3 small" hidden>
+            This slip was changed meanwhile. <a href="@url" class="alert-link">Load it again</a>
+        </div>
+
+        @if (TempData["Message"] is string message)
+        {
+            <div class="alert alert-success py-2">@message</div>
+        }
+        @if (Model.Errors.Count > 0)
+        {
+            <div class="alert alert-danger py-2" data-errors>
+                @foreach (var e in Model.Errors)
+                {
+                    <div>@e</div>
+                }
+            </div>
+        }
+
+        <div class="row g-3">
+            @* The photo: beside the form on a PC, on top on a phone. Tap opens it full size (pinch to zoom). *@
+            <div class="col-lg-5">
+                <div class="tl-card p-2 tl-review-photo-box">
+                    @if (Model.ImageId is int imageId)
+                    {
+                        <a href="/files/capture/@imageId" target="_blank" class="d-block text-center">
+                            <img src="/files/capture/@imageId" alt="Slip photo" class="img-fluid rounded tl-review-photo" />
+                        </a>
+                        <div class="small text-body-secondary text-center mt-1">Tap the photo to open it full size.</div>
+                    }
+                    else
+                    {
+                        <div class="p-3 text-body-secondary">No photo.</div>
+                    }
+                </div>
+            </div>
+
+            <div class="col-lg-7">
+                <div class="tl-card p-3 mb-3 small">
+                    <div class="d-flex flex-wrap gap-2 align-items-center mb-1">
+                        <strong>@(Model.TypeName ?? "Type not sure")</strong>
+                        @if (s.TypeConfidence is string tc && Model.TypeName is not null)
+                        {
+                            <span class="badge @ConfidenceCss(tc)">@("type: " + tc)</span>
+                        }
+                    </div>
+                    @if (s.EventDate is DateOnly ed)
+                    {
+                        <div>@("Slip date " + ReviewModel.Day(ed))</div>
+                    }
+                    <div class="text-body-secondary">@("Photo " + ReviewModel.Time(s.CapturedAt) + " · received " + ReviewModel.Time(s.ReceivedAt))</div>
+                    <div class="text-body-secondary">
+                        @if (img?.Source == ImageSource.Office)
+                        {
+                            <span>@("Office upload by " + Model.SentBy)</span>
+                        }
+                        else
+                        {
+                            <span>@("Sent by " + Model.SentBy + (img?.Source == ImageSource.Gallery ? " · phone, from gallery" : " · phone camera"))</span>
+                            if (img?.Latitude is decimal lat && img.Longitude is decimal lng)
+                            {
+                                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                                <span> · <a href="@("https://www.google.com/maps?q=" + lat.ToString(inv) + "," + lng.ToString(inv))" target="_blank" rel="noopener">location</a>@(img.Accuracy is int acc ? " (±" + acc + " m)" : "")</span>
+                            }
+                            else
+                            {
+                                <span> · no location</span>
+                            }
+                        }
+                    </div>
+                    @if (reviewing && s.ErrorMessage is string note)
+                    {
+                        <div class="text-warning-emphasis mt-1">@Icons.Svg("exclamation-triangle") @note</div>
+                    }
+                    @if (s.Status == CaptureStatus.Removed)
+                    {
+                        <div class="mt-1">@Icons.Svg("trash") This slip was removed. Restore it on the Captures list under Removed.</div>
+                    }
+                    else
+                    {
+                        <partial name="_CaptureProgress" model="new CaptureProgress(s.Id, s.Status)" />
+                    }
+                    @if (s.Status is CaptureStatus.Approved or CaptureStatus.Rejected)
+                    {
+                        <div class="mt-1 @(s.Status == CaptureStatus.Approved ? "text-success-emphasis" : "text-danger-emphasis")" data-decision>
+                            @((s.Status == CaptureStatus.Approved ? "Approved" : "Rejected") + (Model.ReviewedBy is null ? "" : " by " + Model.ReviewedBy) + (s.ReviewedAt is DateTime ra ? " · " + ReviewModel.Time(ra) : ""))
+                            @if (s.Status == CaptureStatus.Rejected)
+                            {
+                                <div>@CaptureReview.ReasonText(s.RejectReason, s.ReviewNote)</div>
+                            }
+                        </div>
+                    }
+                </div>
+
+                @* Part 5c: what the checks found, each with what it means and what to do. *@
+                @if (Model.Checks.Count > 0)
+                {
+                    <div class="tl-card p-3 mb-3" data-checks>
+                        <h2 class="h6">Checks</h2>
+                        <div class="small d-flex flex-column gap-2">
+                            @foreach (var c in Model.Checks)
+                            {
+                                <div>
+                                    @FlagHtml.Line(c.Flag)
+                                    @if (c.Explain.Length > 0)
+                                    {
+                                        <div class="text-body-secondary ms-4" data-explain>@c.Explain</div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+
+                @if (Model.Editable)
+                {
+                    <form method="post" action="@(url + "?handler=Save")" asp-antiforgery="true" class="tl-card p-3 mb-3" id="reviewForm">
+                        <div class="row g-2 mb-2">
+                            <div class="col-sm-6">
+                                <label class="form-label small mb-1" for="vehicleId">Vehicle</label>
+                                <select id="vehicleId" name="vehicleId" class="form-select form-select-sm" asp-items="Model.VehicleChoices">
+                                    <option value="" selected="@(s.VehicleId is null)">No vehicle</option>
+                                </select>
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label small mb-1" for="driverId">Driver</label>
+                                <select id="driverId" name="driverId" class="form-select form-select-sm" asp-items="Model.DriverChoices">
+                                    <option value="" selected="@(s.DriverId is null)">No driver</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        @if (s.CaptureTypeId is null)
+                        {
+                            <p class="small text-body-secondary mb-2">This slip has no type yet, so there are no values and it can only be rejected. Choosing the type and reading it again comes in Part 6b.</p>
+                        }
+                        else
+                        {
+                            <h2 class="h6 mt-2">Values</h2>
+                            <p class="small text-body-secondary">Compare with the photo and fix anything that is wrong. Leave a box empty when it is not on the slip.</p>
+                            foreach (var f in Model.Fields)
+                            {
+                                var name = "v." + f.Field.Key;
+                                var boxId = "v_" + f.Field.Key;
+                                var low = !f.Changed && f.Value is not null && f.Confidence is "low" or "medium";
+                                var missing = f.Field.Required && string.IsNullOrWhiteSpace(f.Value);
+                                var box = "form-control form-control-sm" + (low || missing || f.Flags.Count > 0 ? " border-warning" : "");
+                                <div class="mb-2" data-field="@f.Field.Key">
+                                    <label class="form-label small mb-1 d-flex flex-wrap gap-1 align-items-center" for="@boxId">
+                                        <span>@(f.Field.Label + (f.Field.Unit is { Length: > 0 } u ? " (" + u + ")" : "") + (f.Field.Required ? " *" : ""))</span>
+                                        @if (f.Changed)
+                                        {
+                                            <span class="badge text-bg-info">@("changed by " + f.ChangedBy)</span>
+                                        }
+                                        else if (f.Value is not null && f.Confidence is string conf)
+                                        {
+                                            <span class="badge @ConfidenceCss(conf)" data-confidence="@conf">@("AI: " + conf)</span>
+                                        }
+                                    </label>
+                                    @if (f.Field.Type == "yesno")
+                                    {
+                                        <select id="@boxId" name="@name" class="@(low ? "form-select form-select-sm border-warning" : "form-select form-select-sm")">
+                                            <option value="" selected="@(f.Value is null)">–</option>
+                                            <option value="yes" selected="@(f.Value == "yes")">Yes</option>
+                                            <option value="no" selected="@(f.Value == "no")">No</option>
+                                        </select>
+                                    }
+                                    else if (f.Field.Type == "date")
+                                    {
+                                        <input id="@boxId" name="@name" type="date" class="@box" value="@(ReviewModel.DateBox(f.Value))" />
+                                    }
+                                    else if (f.Field.Type is "number" or "money")
+                                    {
+                                        <input id="@boxId" name="@name" type="text" inputmode="decimal" class="@box" value="@f.Value" />
+                                    }
+                                    else
+                                    {
+                                        <input id="@boxId" name="@name" type="text" maxlength="@CaptureActions.MaxValue" class="@box" value="@f.Value" />
+                                    }
+                                    @if (f.Changed)
+                                    {
+                                        <div class="small text-body-secondary">@("AI read: " + (f.AiValue ?? "nothing"))</div>
+                                    }
+                                    @foreach (var fl in f.Flags)
+                                    {
+                                        <div class="small">@FlagHtml.Line(fl)</div>
+                                    }
+                                </div>
+                            }
+                        }
+
+                        <div class="d-flex flex-wrap gap-2 mt-3">
+                            <button type="submit" class="btn btn-outline-secondary">Save</button>
+                            @if (Model.CanApprove)
+                            {
+                                var ask = Model.OpenChecks == 0 ? null
+                                    : (Model.OpenChecks == 1 ? "1 check is still open." : Model.OpenChecks + " checks are still open.") + " Approve anyway?";
+                                <button type="submit" class="btn btn-success" formaction="@(url + "?handler=Approve")"
+                                        data-confirm="@ask" data-confirm-title="Approve this slip?" data-confirm-ok="Approve">@Icons.Svg("check-lg") Approve</button>
+                                <button type="submit" class="btn btn-success" formaction="@(url + "?handler=Approve&next=true")"
+                                        data-confirm="@ask" data-confirm-title="Approve this slip?" data-confirm-ok="Approve">Approve and next &rarr;</button>
+                            }
+                        </div>
+                        <p class="small text-body-secondary mt-2 mb-0">Approve saves your changes first. Approved slips are final.</p>
+                    </form>
+
+                    <details class="tl-card p-3 mb-3" open="@(Model.Reason is not null || Model.Note is not null)">
+                        <summary class="fw-semibold">Reject this slip</summary>
+                        <form method="post" action="@(url + "?handler=Reject")" asp-antiforgery="true" class="mt-2">
+                            @foreach (var r in CaptureReview.Reasons)
+                            {
+                                var rid = "reason" + (int)r;
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="reason" id="@rid" value="@((int)r)" checked="@(Model.Reason == r)" />
+                                    <label class="form-check-label small" for="@rid">@CaptureReview.ReasonLabel(r)</label>
+                                </div>
+                            }
+                            <label class="form-label small mt-2 mb-1" for="note">Note for the driver (needed for Other)</label>
+                            <input id="note" name="note" type="text" maxlength="@CaptureReview.MaxNote" class="form-control form-control-sm" value="@Model.Note" />
+                            <div class="d-flex flex-wrap gap-2 mt-2">
+                                <button type="submit" class="btn btn-outline-danger">Reject</button>
+                                <button type="submit" class="btn btn-outline-danger" formaction="@(url + "?handler=Reject&next=true")">Reject and next &rarr;</button>
+                            </div>
+                        </form>
+                    </details>
+                }
+                else
+                {
+                    <div class="tl-card p-3 mb-3">
+                        <dl class="row small mb-0">
+                            <dt class="col-5 fw-normal text-body-secondary">Vehicle</dt>
+                            <dd class="col-7 mb-1">@(Model.Vehicle ?? "No vehicle")</dd>
+                            <dt class="col-5 fw-normal text-body-secondary">Driver</dt>
+                            <dd class="col-7 mb-1">@(Model.Driver ?? "No driver")</dd>
+                            @foreach (var f in Model.Fields.Where(x => !string.IsNullOrWhiteSpace(x.Value)))
+                            {
+                                <dt class="col-5 fw-normal text-body-secondary">@f.Field.Label</dt>
+                                <dd class="col-7 mb-1 font-monospace text-break">@f.Value</dd>
+                            }
+                        </dl>
+                        @if (reviewing && !Model.CanReview)
+                        {
+                            <p class="small text-body-secondary mt-2 mb-0">Owners, Admins and Capturers check slips.</p>
+                        }
+                    </div>
+                }
+
+                @if (Model.History.Count > 0)
+                {
+                    <details class="tl-card p-3 mb-3" data-history>
+                        <summary class="fw-semibold">@("Changes (" + Model.History.Count + ")")</summary>
+                        <ul class="list-unstyled small mt-2 mb-0">
+                            @foreach (var h in Model.History)
+                            {
+                                <li class="mb-1">
+                                    <span class="text-body-secondary">@(ReviewModel.Time(h.At) + " · " + h.Who + (h.ByDriver ? " (driver)" : ""))</span><br />
+                                    @(h.Label + ": " + (h.Old ?? "–") + " → " + (h.New ?? "–"))
+                                </li>
+                            }
+                        </ul>
+                    </details>
+                }
+            </div>
+        </div>
+    </div>
+</section>
+
+@section Scripts {
+    <script src="~/resources/lib-signalr.min.js" asp-append-version="true"></script>
+    <script src="~/resources/page-review.js" asp-append-version="true"></script>
+}
+
+@functions {
+    private static string ConfidenceCss(string confidence) => confidence switch
+    {
+        "high" => "text-bg-light border",
+        "medium" => "text-bg-warning",
+        _ => "text-bg-danger",
+    };
+}

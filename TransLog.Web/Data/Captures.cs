@@ -184,6 +184,39 @@ public class Capture
 
     /// <summary>What the checks found the last time they ran (replaced every time).</summary>
     public List<CaptureFlag> Flags { get; set; } = [];
+
+    // ---- Part 6a: the office review ----
+
+    /// <summary>When the office approved or rejected it (UTC); null while it waits.</summary>
+    public DateTime? ReviewedAt { get; set; }
+
+    public int? ReviewedByUserId { get; set; }
+
+    /// <summary>Why it was rejected (null when approved or not reviewed).</summary>
+    public RejectReason? RejectReason { get; set; }
+
+    /// <summary>The reviewer's words with a reject (shown to the driver).</summary>
+    [MaxLength(300)]
+    public string? ReviewNote { get; set; }
+
+    /// <summary>Part 6b: the office chose the type (the slip is read again with it, step 1 skipped).</summary>
+    public int? TypeChosenByUserId { get; set; }
+}
+
+/// <summary>Part 6a: why the office rejected a slip. Stored as a number; never reorder.</summary>
+public enum RejectReason
+{
+    /// <summary>Not a slip (a wheel, a selfie, a blank page).</summary>
+    NotASlip = 0,
+
+    /// <summary>Cannot be read: the driver is asked to photograph it again.</summary>
+    Retake = 1,
+
+    /// <summary>The same slip was sent before.</summary>
+    Duplicate = 2,
+
+    /// <summary>Anything else; the note says what.</summary>
+    Other = 3,
 }
 
 /// <summary>Part 5c1: how serious a check result is. Stored as a number; never reorder.</summary>

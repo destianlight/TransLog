@@ -53,8 +53,28 @@
                 </div>
             </div>
 
-            @* Part 5c1: what the checks found. *@
-            if (Model.Flags.Count > 0)
+            @* Part 6a: what the office decided. *@
+            if (s.Status == CaptureStatus.Approved)
+            {
+                <div class="tl-card p-3 mb-3 border-success" data-decision="approved">
+                    <div class="text-success-emphasis fw-semibold">@Icons.Svg("check-lg") @("Approved by the office" + (s.ReviewedAt is DateTime ra ? " on " + AppCulture.ToSast(ra).ToString("yyyy-MM-dd", inv) : ""))</div>
+                    <div class="small text-body-secondary">Nothing more to do for this slip.</div>
+                </div>
+            }
+            else if (s.Status == CaptureStatus.Rejected)
+            {
+                <div class="tl-card p-3 mb-3 border-danger" data-decision="rejected">
+                    <div class="text-danger-emphasis fw-semibold">@Icons.Svg("x-lg") @("Rejected by the office" + (s.ReviewedAt is DateTime rr ? " on " + AppCulture.ToSast(rr).ToString("yyyy-MM-dd", inv) : ""))</div>
+                    <div class="small">@CaptureReview.ReasonText(s.RejectReason, s.ReviewNote)</div>
+                    @if (s.RejectReason == RejectReason.Retake)
+                    {
+                        <a class="btn btn-tl mt-2" asp-page="/Capture">@Icons.Svg("camera") Photograph it again</a>
+                    }
+                </div>
+            }
+
+            @* Part 5c1: what the checks found (only while the slip is being checked). *@
+            if (Model.Flags.Count > 0 && s.Status == CaptureStatus.NeedsReview)
             {
                 <div class="tl-card p-3 mb-3" data-checks>
                     <h2 class="h6">Please check</h2>

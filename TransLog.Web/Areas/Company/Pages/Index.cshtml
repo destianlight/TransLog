@@ -61,11 +61,22 @@
                     </a>
                 </div>
             }
+            @if (Model.CanCapture)
+            {
+                @* Part 6a: the review queue, oldest first. *@
+                <div class="col-md-4">
+                    <a class="tl-card tl-card-link d-block h-100" href="/company/captures?handler=Next" data-to-check>
+                        <svg class="tl-icon" aria-hidden="true"><use href="@(Icons.Sprite)#list-check"></use></svg>
+                        <h2 class="h6 mt-2">@(Model.ToCheck == 0 ? "Check slips" : "Check slips (" + Model.ToCheck + ")")</h2>
+                        <p class="small text-body-secondary mb-0">@(Model.ToCheck == 0 ? "No slips are waiting to be checked." : "Compare each slip with its photo, then approve or reject it.")</p>
+                    </a>
+                </div>
+            }
             <div class="col-md-4">
                 <a class="tl-card tl-card-link d-block h-100" asp-page="/Captures/Index">
                     <svg class="tl-icon" aria-hidden="true"><use href="@(Icons.Sprite)#images"></use></svg>
                     <h2 class="h6 mt-2">Captures</h2>
-                    <p class="small text-body-secondary mb-0">Every slip photo sent by your drivers and office, with its progress. AI reading comes in Part 5.</p>
+                    <p class="small text-body-secondary mb-0">Every slip photo sent by your drivers and office, with what the AI read and its progress.</p>
                 </a>
             </div>
         </div>

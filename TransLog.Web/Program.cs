@@ -148,6 +148,7 @@ builder.Services.AddSignalR();
 builder.Services.AddSingleton<CaptureLive>();
 // Part 5b2: remove, restore and correct values.
 builder.Services.AddScoped<CaptureActions>();
+builder.Services.AddScoped<CaptureReview>(); // Part 6a
 // Part 5c1: checks (duplicates, slip date, registration, required fields) stored as CaptureFlag rows.
 builder.Services.AddScoped<CaptureChecks>();
 // Part 5d1: USD/ZAR from Frankfurter, else the ECB daily file (Platform settings "Get rate" and the daily update).
