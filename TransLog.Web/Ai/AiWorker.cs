@@ -299,11 +299,15 @@ public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfig
     /// <summary>5c2 fix 1: after a look that finds no unchecked slips, the next look waits this long.</summary>
     public static readonly TimeSpan OldChecksIdle = TimeSpan.FromMinutes(10);
 
+    /// <summary>5d1: the daily rate update is looked at this often while the worker is idle (it saves at most once a day).</summary>
+    public static readonly TimeSpan RateLookEvery = TimeSpan.FromHours(6);
+
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         if (!config.GetValue("Ai:Worker:Enabled", true))
             return;
         var every = TimeSpan.FromSeconds(Math.Max(1, config.GetValue("Ai:Worker:EverySeconds", 30)));
+        _dailyRate = config.GetValue("Ai:Worker:DailyRate", true);
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, config.GetValue("Ai:Worker:StartDelaySeconds", 5))), stop);
@@ -315,13 +319,16 @@ public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfig
         }
     }
 
-    /// <summary>One reading loop; the first one also checks old slips (5c1) when there is nothing to read.</summary>
+    private bool _dailyRate = true;
+
+    /// <summary>One reading loop; the first one also checks old slips (5c1) and the daily rate (5d1) when there is nothing to read.</summary>
     private async Task LoopAsync(TimeSpan every, bool checkOld, CancellationToken stop)
     {
         // 5c2 fix 1: looking for unchecked slips scans the whole Capture table (no index on ChecksAt), so after a look
         // that finds none (or fails) the next look waits OldChecksIdle. New slips are checked when they are read, and
         // new rules come with a deploy, which restarts the app and so starts looking at once.
         var nextOldLook = DateTime.MinValue;
+        var nextRateLook = DateTime.MinValue;
         while (!stop.IsCancellationRequested)
         {
             var signal = queue.Signal;
@@ -346,6 +353,16 @@ public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfig
                         worked = true;
                         await Task.Delay(OldChecksPause, stop);
                     }
+                }
+
+                // 5d1: one small HTTPS call at most every 6 hours; it saves the rate at most once a day.
+                if (!worked && checkOld && _dailyRate && DateTime.UtcNow >= nextRateLook)
+                {
+                    nextRateLook = DateTime.UtcNow + RateLookEvery;
+                    var rates = scope.ServiceProvider.GetRequiredService<ExchangeRates>();
+                    var result = await rates.DailyAsync(stop);
+                    if (result is "saved" or "too far off" or "not found")
+                        log.LogInformation("Daily exchange rate: {Result}", result);
                 }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)

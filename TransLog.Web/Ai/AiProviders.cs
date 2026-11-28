@@ -187,6 +187,9 @@ public static class PlatformSettings
     public const string UsdToZarKey = "Ai.UsdToZar";
     public const string AutoRotateKey = "Ai.AutoRotate";
 
+    /// <summary>Part 5d1: fetch the rate once a day in the background (missing = on).</summary>
+    public const string DailyRateKey = "Ai.UsdToZarDaily";
+
     public const string DefaultProvider = "deepseek";
 
     /// <summary>Starting value only (late November 2026, about R16.50); the SysAdmin keeps it up to date.</summary>
@@ -201,8 +204,11 @@ public static class PlatformSettings
     public static async Task<bool> AutoRotateAsync(AppDbContext db) =>
         string.Equals(await GetAsync(db, AutoRotateKey), "true", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Sets a value and writes "Key: old → new" to the audit log; returns false when nothing changed.</summary>
-    public static async Task<bool> SetAsync(AppDbContext db, AuditLogger audit, int? userId, string key, string value)
+    public static async Task<bool> DailyRateAsync(AppDbContext db) =>
+        !string.Equals(await GetAsync(db, DailyRateKey), "false", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Sets a value and writes "Key: old → new[ (note)]" to the audit log; returns false when nothing changed.</summary>
+    public static async Task<bool> SetAsync(AppDbContext db, AuditLogger audit, int? userId, string key, string value, string? note = null)
     {
         var row = await db.PlatformSettings.FirstOrDefaultAsync(s => s.Key == key);
         var old = row?.Value;
@@ -216,7 +222,7 @@ public static class PlatformSettings
         row.Value = value;
         row.UpdatedAt = DateTime.UtcNow;
         row.UpdatedByUserId = userId;
-        audit.Add("PlatformSettingChanged", $"{key}: {old ?? "(none)"} → {value}");
+        audit.Add("PlatformSettingChanged", $"{key}: {old ?? "(none)"} → {value}" + (note is null ? "" : $" ({note})"));
         return true;
     }
 }

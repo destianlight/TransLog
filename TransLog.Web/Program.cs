@@ -150,6 +150,10 @@ builder.Services.AddSingleton<CaptureLive>();
 builder.Services.AddScoped<CaptureActions>();
 // Part 5c1: checks (duplicates, slip date, registration, required fields) stored as CaptureFlag rows.
 builder.Services.AddScoped<CaptureChecks>();
+// Part 5d1: USD/ZAR from Frankfurter, else the ECB daily file (Platform settings "Get rate" and the daily update).
+builder.Services.AddHttpClient(TransLog.Web.Ai.HttpRateFetcher.HttpName, c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddSingleton<TransLog.Web.Ai.IRateFetcher, TransLog.Web.Ai.HttpRateFetcher>();
+builder.Services.AddScoped<TransLog.Web.Ai.ExchangeRates>();
 
 builder.Services.Configure<RequestLocalizationOptions>(o =>
 {

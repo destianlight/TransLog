@@ -235,7 +235,9 @@ Answer in json exactly in this shape …
         <h2 id="settings" class="h4 mt-5">13. Platform settings</h2>
         <ul>
             <li><strong>Global AI provider:</strong> reads every company's slips unless the company has its own.</li>
-            <li><strong>Rand per US dollar:</strong> turns the dollar costs into rand. Update it by hand now and then (a "Get rate" button comes later). Each slip keeps the rate used when it was read.</li>
+            <li><strong>Rand per US dollar:</strong> turns the dollar costs into rand. Each slip keeps the rate used when it was read.</li>
+            <li><strong>Get rate</strong> fetches today's rate and fills the box; nothing changes until you tap <strong>Save</strong>. It asks Frankfurter first, then the European Central Bank's daily file (Frankfurter's rates come from the ECB too). A rate is only used when it is between 5 and 100 and at most 7 days old (the ECB publishes on working days, so on a weekend you see Friday's rate). When both fail you see why: type the rate by hand. No AI is used for the rate: in tests the AI found a rate six months old.</li>
+            <li><strong>Update the rate every day</strong> (on by default): while the site is awake, TransLog fetches the rate and saves it once a day, audited as "daily update by TransLog". A rate more than 20% away from the current one is never saved by itself; the Audit log shows ExchangeRateNotSaved and you check it here.</li>
             <li><strong>AI auto-rotate:</strong> keep it off. It needs an image library on the server, which comes in a later part.</li>
             <li>Every change is in the Audit log with the old and new value (PlatformSettingChanged).</li>
         </ul>
@@ -288,7 +290,7 @@ Answer in json exactly in this shape …
 
         <h2 id="later" class="h4 mt-5">17. What comes later</h2>
         <ul class="small">
-            <li><strong>5d:</strong> "Check provider" finds new prices on the provider's own site for you to approve, and "Get rate" fetches the dollar rate.</li>
+            <li><strong>5d2:</strong> "Check provider" finds new prices on the provider's own site for you to approve.</li>
             <li><strong>Part 7:</strong> the full type editor (choice lists, vehicle and driver pickers), companies' own types, and photo checks such as "Is an open diesel cap visible?".</li>
         </ul>
     </div>

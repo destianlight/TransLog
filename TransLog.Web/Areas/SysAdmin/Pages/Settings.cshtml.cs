@@ -8,7 +8,7 @@ using TransLog.Web.Security;
 namespace TransLog.Web.Areas.SysAdmin.Pages;
 
 /// <summary>Part 5a2a: app-wide AI values. Every change goes to the audit log with the old value.</summary>
-public class SettingsModel(AppDbContext db, AiProviders providers, AuditLogger audit) : PageModel
+public class SettingsModel(AppDbContext db, AiProviders providers, AuditLogger audit, ExchangeRates rates) : PageModel
 {
     [BindProperty]
     public string? Provider { get; set; }
@@ -18,6 +18,15 @@ public class SettingsModel(AppDbContext db, AiProviders providers, AuditLogger a
 
     [BindProperty]
     public bool AutoRotate { get; set; }
+
+    /// <summary>Part 5d1: fetch the rate once a day in the background.</summary>
+    [BindProperty]
+    public bool DailyRate { get; set; }
+
+    /// <summary>Part 5d1: what Get rate found (or why not).</summary>
+    public string? RateFound { get; private set; }
+
+    public bool RateFoundOk { get; private set; }
 
     /// <summary>Providers that can be chosen (on, with a key), plus the current one if it cannot.</summary>
     public List<(string Key, string Name, bool Usable)> Choices { get; private set; } = [];
@@ -29,7 +38,27 @@ public class SettingsModel(AppDbContext db, AiProviders providers, AuditLogger a
         Provider = await PlatformSettings.GetAsync(db, PlatformSettings.ProviderKey) ?? PlatformSettings.DefaultProvider;
         UsdToZar = AiPricing.Show(await PlatformSettings.UsdToZarAsync(db));
         AutoRotate = await PlatformSettings.AutoRotateAsync(db);
+        DailyRate = await PlatformSettings.DailyRateAsync(db);
         await LoadAsync();
+    }
+
+    /// <summary>Part 5d1: Get rate fills the box (nothing is saved until Save); the other values stay as typed.</summary>
+    public async Task<IActionResult> OnPostRateAsync(CancellationToken ct)
+    {
+        ModelState.Clear();
+        var found = await rates.GetAsync(ct);
+        RateFoundOk = found.Ok;
+        if (found.Ok)
+        {
+            UsdToZar = AiPricing.Show(found.Rate);
+            RateFound = found.Describe() + ". Tap Save to use it.";
+        }
+        else
+        {
+            RateFound = found.Error;
+        }
+        await LoadAsync();
+        return Page();
     }
 
     public async Task<IActionResult> OnPostAsync()
@@ -55,6 +84,7 @@ public class SettingsModel(AppDbContext db, AiProviders providers, AuditLogger a
         var changed = await PlatformSettings.SetAsync(db, audit, userId, PlatformSettings.ProviderKey, key);
         changed |= await PlatformSettings.SetAsync(db, audit, userId, PlatformSettings.UsdToZarKey, AiPricing.Show(rate));
         changed |= await PlatformSettings.SetAsync(db, audit, userId, PlatformSettings.AutoRotateKey, AutoRotate ? "true" : "false");
+        changed |= await PlatformSettings.SetAsync(db, audit, userId, PlatformSettings.DailyRateKey, DailyRate ? "true" : "false");
         await db.SaveChangesAsync();
 
         TempData["Message"] = changed ? "Saved." : "Nothing changed.";

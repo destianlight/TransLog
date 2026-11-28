@@ -1,7 +1,9 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using TransLog.Web.Ai;
 using TransLog.Web.Data;
 
 namespace TransLog.Tests;
@@ -19,6 +21,9 @@ public sealed class TestApp : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>Uploaded photos go to a temporary folder per test class (Part 4a), deleted afterwards.</summary>
     public string FilesRoot { get; } = Path.Combine(Path.GetTempPath(), "translog-files-" + Guid.NewGuid().ToString("N")[..8]);
+
+    /// <summary>Part 5d1: the rate services are faked (no network calls in tests); every address fails until a test sets an answer.</summary>
+    public FakeRateFetcher Rates { get; } = new();
 
     private string ConnectionString
     {
@@ -42,6 +47,9 @@ public sealed class TestApp : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Ai:Worker:Enabled", "false");
         // The live site may wait before reading (appsettings.json); tests read at once.
         builder.UseSetting("Ai:Worker:ReadDelaySeconds", "0");
+        // Part 5d1: the worker never fetches the daily rate in tests (FakeAiWorkerApp runs the worker).
+        builder.UseSetting("Ai:Worker:DailyRate", "false");
+        builder.ConfigureTestServices(s => s.AddSingleton<IRateFetcher>(Rates));
     }
 
     public Task InitializeAsync()

@@ -30,14 +30,28 @@
 
             <div class="mb-4">
                 <label for="UsdToZar" class="form-label">Rand per US dollar</label>
-                <input id="UsdToZar" name="UsdToZar" value="@Model.UsdToZar" class="form-control" inputmode="decimal" style="max-width: 10rem" />
+                <div class="d-flex gap-2 align-items-center flex-wrap">
+                    <input id="UsdToZar" name="UsdToZar" value="@Model.UsdToZar" class="form-control" inputmode="decimal" style="max-width: 10rem" />
+                    <button type="submit" asp-page-handler="Rate" class="btn btn-outline-secondary" data-get-rate>@Icons.Svg("arrow-repeat") Get rate</button>
+                </div>
+                @if (Model.RateFound is string found)
+                {
+                    <div class="small mt-2 @(Model.RateFoundOk ? "text-success" : "text-danger")" data-rate-found>@found</div>
+                }
                 <div class="form-text">
-                    Used to show AI costs in rand. Update it by hand now and then.
+                    Used to show AI costs in rand. <strong>Get rate</strong> fetches today's rate (Frankfurter, else the European Central Bank's daily file) and fills the box; Save keeps it.
                     @if (Model.RateUpdatedAt is DateTime at)
                     {
                         <span>Last changed @AppCulture.ToSast(at).ToString("yyyy-MM-dd").</span>
                     }
                 </div>
+            </div>
+
+            <div class="form-check form-switch mb-4">
+                <input class="form-check-input" type="checkbox" role="switch" id="DailyRate" name="DailyRate" value="true" checked="@Model.DailyRate" />
+                <input type="hidden" name="DailyRate" value="false" />
+                <label class="form-check-label" for="DailyRate">Update the rate every day</label>
+                <div class="form-text">Once a day, while the site is awake, TransLog fetches the rate and saves it (Audit log: "daily update by TransLog"). A rate more than 20% away from the current one is not saved; the Audit log says so (ExchangeRateNotSaved).</div>
             </div>
 
             <div class="form-check form-switch mb-4">
