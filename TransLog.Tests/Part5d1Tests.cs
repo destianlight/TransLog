@@ -96,6 +96,8 @@ public class Part5d1Tests(TestApp app) : IClassFixture<TestApp>
         var html = await r.Content.ReadAsStringAsync();
         Assert.Contains("value=\"17.3359\"", html);
         Assert.Contains("17.3359 from Frankfurter (ECB rate of " + FakeRateFetcher.Today + ")", html);
+        // Fix 1: Save must post to the page itself, not to ?handler=Rate (that only fetched the rate again).
+        Assert.Contains("action=\"/sysadmin/settings\"", html);
         Assert.Single(app.Rates.Calls); // the ECB file is not needed
         Assert.Equal(16.5m, await InDbAsync(db => PlatformSettings.UsdToZarAsync(db))); // nothing saved yet
 
