@@ -534,10 +534,23 @@ namespace TransLog.Web.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<int?>("RejectReason")
+                        .HasColumnType("int");
+
                     b.Property<DateTime?>("RemovedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<int?>("RemovedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ReviewedByUserId")
                         .HasColumnType("int");
 
                     b.Property<int>("Status")
@@ -547,6 +560,9 @@ namespace TransLog.Web.Data.Migrations
                         .HasColumnType("int");
 
                     b.Property<int?>("SystemVersion")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("TypeChosenByUserId")
                         .HasColumnType("int");
 
                     b.Property<string>("TypeConfidence")
@@ -585,6 +601,8 @@ namespace TransLog.Web.Data.Migrations
                     b.HasIndex("Status", "AiNextTryAt");
 
                     b.HasIndex("CompanyId", "DriverId", "CapturedAt");
+
+                    b.HasIndex("CompanyId", "Status", "ReceivedAt");
 
                     b.HasIndex("CompanyId", "VehicleId", "CapturedAt");
 
