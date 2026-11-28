@@ -286,8 +286,10 @@ public class CaptureProgressTests
     [Fact]
     public void Busy_and_done_cover_every_status_once()
     {
-        var all = Enum.GetValues<CaptureStatus>();
+        // Part 5b2: Removed is on purpose in neither (it has its own chip and is left out of All).
+        var all = Enum.GetValues<CaptureStatus>().Where(s => s != CaptureStatus.Removed).ToArray();
         Assert.Equal(all.Length, CaptureProgress.Busy.Length + CaptureProgress.Done.Length);
+        Assert.DoesNotContain(CaptureStatus.Removed, CaptureProgress.Busy.Concat(CaptureProgress.Done));
         Assert.Empty(CaptureProgress.Busy.Intersect(CaptureProgress.Done));
         Assert.Equal(CaptureShow.Busy, CaptureProgress.ParseShow("BUSY"));
         Assert.Equal(CaptureShow.All, CaptureProgress.ParseShow("nonsense"));
