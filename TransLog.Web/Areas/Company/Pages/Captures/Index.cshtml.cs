@@ -40,6 +40,12 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
         public DateTime? RemovedAt { get; init; }
 
         public string? RemovedBy { get; init; }
+
+        /// <summary>Show Remove / Restore (Owner, Admin, Capturer) and the filters to come back to. On the row itself,
+        /// because a partial returned by a handler does not get the page's ViewData.</summary>
+        public bool CanRemove { get; init; }
+
+        public string Back { get; init; } = "";
     }
 
     /// <summary>Part 5b2: Owner, Admin and Capturer may remove and restore slips (not Viewers).</summary>
@@ -98,8 +104,6 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
         PageNo = Math.Clamp(p, 1, 10_000);
         var values = With(page: PageNo);
         Back = values.Count == 0 ? "" : "?" + string.Join("&", values.Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value)));
-        ViewData["CanRemove"] = CanRemove;
-        ViewData["Back"] = Back;
     }
 
     private IQueryable<Capture> ApplyFilters(IQueryable<Capture> captures)
@@ -212,6 +216,8 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
             Reading = r.Reading,
             RemovedAt = r.RemovedAt,
             RemovedBy = r.RemovedByUserId is int by && names.TryGetValue(by, out var rn) ? rn : null,
+            CanRemove = CanRemove,
+            Back = Back,
         }).ToList();
     }
 

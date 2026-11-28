@@ -5,8 +5,8 @@
 @{
     var r = Model;
     var css = "tl-card p-2 d-flex gap-3 align-items-center" + (r.Reading ? " tl-scan" : "");
-    var canRemove = ViewData["CanRemove"] is true;
-    var back = ViewData["Back"] as string ?? "";
+    var canRemove = r.CanRemove;
+    var back = r.Back;
     var removed = r.Status == CaptureStatus.Removed;
 }
 <div class="@css" data-row="@r.CaptureId" data-status="@((int)r.Status)">
