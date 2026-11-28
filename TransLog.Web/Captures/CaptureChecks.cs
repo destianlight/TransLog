@@ -333,6 +333,27 @@ public class CaptureChecks(AppDbContext db, CaptureLive live)
         await RecheckAsync(companyId, ids);
     }
 
+    /// <summary>The most slips checked again after one vehicle change (newest first).</summary>
+    public const int VehicleRecheckMax = 200;
+
+    /// <summary>
+    /// Part 6a fix 1: after a vehicle is added or changed (registration, names used on slips, tank, odometer, on/off),
+    /// the company's slips still being checked that are linked to it or have a registration line are checked again,
+    /// so an old "not one of the company's vehicles" line goes at once. No AI; each sends a live message.
+    /// </summary>
+    public async Task<int> RecheckForVehicleAsync(int companyId, int vehicleId)
+    {
+        var ids = await db.Captures.IgnoreQueryFilters()
+            .Where(c => c.CompanyId == companyId && c.Status == CaptureStatus.NeedsReview
+                        && (c.VehicleId == vehicleId || c.Flags.Any(f => f.Rule == CheckRules.Registration)))
+            .OrderByDescending(c => c.Id)
+            .Select(c => c.Id)
+            .Take(VehicleRecheckMax)
+            .ToListAsync();
+        await RecheckAsync(companyId, ids);
+        return ids.Count;
+    }
+
     private async Task RecheckAsync(int companyId, IEnumerable<int> ids)
     {
         foreach (var id in ids.Distinct())

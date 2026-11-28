@@ -7,7 +7,7 @@ using TransLog.Web.Security;
 namespace TransLog.Web.Areas.CompanyArea.Pages.Vehicles;
 
 /// <summary>The Owner or an Admin adds a vehicle to their own company.</summary>
-public class CreateModel(AppDbContext db, AuditLogger audit) : PageModel
+public class CreateModel(AppDbContext db, AuditLogger audit, TransLog.Web.Captures.CaptureChecks checks) : PageModel
 {
     [BindProperty]
     public VehicleForm Form { get; set; } = new();
@@ -39,6 +39,7 @@ public class CreateModel(AppDbContext db, AuditLogger audit) : PageModel
         db.Vehicles.Add(vehicle);
         audit.Add("VehicleCreated", plate, companyId);
         await db.SaveChangesAsync();
+        await checks.RecheckForVehicleAsync(companyId, vehicle.Id); // Part 6a fix 1: "not one of the company's vehicles" goes
 
         TempData["Message"] = $"{plate} added. Add the names that slips print for it below.";
         return RedirectToPage("Edit", new { id = vehicle.Id });

@@ -11,7 +11,7 @@ namespace TransLog.Web.Areas.CompanyArea.Pages.Vehicles;
 /// The Owner or an Admin edits a vehicle of their own company and the names slips use for it.
 /// A vehicle of another company answers "not found", even when its id is typed into the address.
 /// </summary>
-public class EditModel(AppDbContext db, AuditLogger audit, LinkService links) : PageModel
+public class EditModel(AppDbContext db, AuditLogger audit, LinkService links, TransLog.Web.Captures.CaptureChecks checks) : PageModel
 {
     [BindProperty]
     public VehicleForm Form { get; set; } = new();
@@ -69,6 +69,9 @@ public class EditModel(AppDbContext db, AuditLogger audit, LinkService links) : 
         if (switchedOff)
             await links.UnlinkVehicleAsync(vehicle.Id);
 
+        // Part 6a fix 1: slips being checked see the new registration, tank or odometer at once.
+        await checks.RecheckForVehicleAsync(vehicle.CompanyId, vehicle.Id);
+
         TempData["Message"] = $"{plate} saved.";
         return RedirectToPage("Index");
     }
@@ -88,6 +91,7 @@ public class EditModel(AppDbContext db, AuditLogger audit, LinkService links) : 
         db.VehicleAliases.Add(new VehicleAlias { CompanyId = vehicle.CompanyId, VehicleId = vehicle.Id, Alias = alias });
         audit.Add("VehicleAliasAdded", $"{vehicle.RegistrationNo}: {alias}", vehicle.CompanyId);
         await db.SaveChangesAsync();
+        await checks.RecheckForVehicleAsync(vehicle.CompanyId, vehicle.Id); // Part 6a fix 1
 
         TempData["Message"] = $"{alias} added.";
         return RedirectToPage(new { id });
@@ -103,6 +107,7 @@ public class EditModel(AppDbContext db, AuditLogger audit, LinkService links) : 
         db.VehicleAliases.Remove(alias);
         audit.Add("VehicleAliasRemoved", $"{vehicle.RegistrationNo}: {alias.Alias}", vehicle.CompanyId);
         await db.SaveChangesAsync();
+        await checks.RecheckForVehicleAsync(vehicle.CompanyId, vehicle.Id); // Part 6a fix 1
 
         TempData["Message"] = $"{alias.Alias} removed.";
         return RedirectToPage(new { id });

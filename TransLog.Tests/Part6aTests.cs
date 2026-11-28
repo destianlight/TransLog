@@ -266,6 +266,29 @@ public class Part6aTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task Changing_a_vehicle_checks_the_slips_being_checked_again()
+    {
+        var owner = await _s.CompanyWithOwnerAsync("Plate Co", "owner@plate.test");
+        var id = await Part5bFlow.OfficeUploadAsync(owner, null);
+        await MakeReadAsync(id); // the slip says LLT587NX
+        await ChecksFlow.RunAsync(app, id);
+        Assert.Contains(await ChecksFlow.FlagsAsync(app, id), f => f.Rule == CheckRules.Registration);
+
+        // A vehicle with another plate: still no match.
+        var vehicleId = await AddVehicleAsync(owner, "ABC 123 GP");
+        Assert.Contains(await ChecksFlow.FlagsAsync(app, id), f => f.Rule == CheckRules.Registration);
+
+        // Its registration changed to what the slip prints: the line goes at once.
+        var r = await owner.PostFormAsync($"/company/vehicles/edit/{vehicleId}", new()
+        {
+            ["Form.RegistrationNo"] = "LLT 587 NX",
+            ["Form.IsActive"] = "true",
+        });
+        Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
+        Assert.DoesNotContain(await ChecksFlow.FlagsAsync(app, id), f => f.Rule == CheckRules.Registration);
+    }
+
+    [Fact]
     public async Task The_logo_goes_home_to_your_own_area()
     {
         var anonymous = app.NewBrowser();
