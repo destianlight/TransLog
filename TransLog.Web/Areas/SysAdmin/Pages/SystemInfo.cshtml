@@ -1,0 +1,38 @@
+@page
+@model TransLog.Web.Areas.SysAdmin.Pages.SystemInfoModel
+@{
+    ViewData["Title"] = "System info";
+}
+
+<section class="tl-section pt-4">
+    <div class="container" style="max-width: 1140px">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <h1 class="tl-h2 mb-0 me-auto">System info</h1>
+            <form method="post" asp-page="/SystemInfo" asp-page-handler="Run">
+                <button type="submit" class="btn btn-tl" data-run-tests>@Icons.Svg("speedometer2") Run tests</button>
+            </form>
+        </div>
+        <p class="small text-body-secondary">What TransLog can find out about the server it runs on. <strong>Run tests</strong> measures the database, disk, processor and the way to DeepSeek (no tokens used), and looks up where the server is from its public address (ipinfo.io). It takes a few seconds.</p>
+
+        @if (Model.Tests.Count > 0)
+        {
+            <div class="row g-3 mb-3" data-tests>
+                @foreach (var g in Model.Tests)
+                {
+                    <div class="col-lg-6">
+                        <partial name="_InfoGroup" model="g" />
+                    </div>
+                }
+            </div>
+        }
+
+        <div class="row g-3">
+            @foreach (var g in Model.Groups)
+            {
+                <div class="col-lg-6">
+                    <partial name="_InfoGroup" model="g" />
+                </div>
+            }
+        </div>
+    </div>
+</section>

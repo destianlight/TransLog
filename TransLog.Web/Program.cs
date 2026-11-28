@@ -149,6 +149,13 @@ builder.Services.AddSingleton<CaptureLive>();
 // Part 5b2: remove, restore and correct values.
 builder.Services.AddScoped<CaptureActions>();
 builder.Services.AddScoped<CaptureReview>(); // Part 6a
+// SysAdmin System info page (server, .NET, SQL Server, speed tests, location).
+builder.Services.AddScoped<TransLog.Web.Admin.SystemInfo>();
+builder.Services.AddHttpClient(TransLog.Web.Admin.SystemInfo.HttpName, c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(15);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("TransLog/1.0");
+});
 // Part 5c1: checks (duplicates, slip date, registration, required fields) stored as CaptureFlag rows.
 builder.Services.AddScoped<CaptureChecks>();
 // Part 5d1: USD/ZAR from Frankfurter, else the ECB daily file (Platform settings "Get rate" and the daily update).

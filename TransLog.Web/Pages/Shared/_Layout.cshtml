@@ -79,7 +79,14 @@
                             {
                                 <li class="nav-item"><a class="nav-link tl-navlink @OnExact("/sysadmin") @On("/sysadmin/companies")" asp-area="SysAdmin" asp-page="/Index">@Icons.Svg("buildings") Companies</a></li>
                                 <li class="nav-item"><a class="nav-link tl-navlink @On("/sysadmin/admins")" asp-area="SysAdmin" asp-page="/Admins">@Icons.Svg("person-gear") TransLog admins</a></li>
-                                <li class="nav-item"><a class="nav-link tl-navlink @On("/sysadmin/audit")" asp-area="SysAdmin" asp-page="/Audit">@Icons.Svg("journal-text") Audit log</a></li>
+                                @* System info: Audit log and System info in one group. *@
+                                <li class="nav-item dropdown">
+                                    <a class="nav-link tl-navlink dropdown-toggle @On("/sysadmin/audit") @On("/sysadmin/systeminfo")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">@Icons.Svg("gear") System</a>
+                                    <ul class="dropdown-menu dropdown-menu-end">
+                                        <li><a class="dropdown-item tl-navlink @On("/sysadmin/audit")" asp-area="SysAdmin" asp-page="/Audit">@Icons.Svg("journal-text") Audit log</a></li>
+                                        <li><a class="dropdown-item tl-navlink @On("/sysadmin/systeminfo")" asp-area="SysAdmin" asp-page="/SystemInfo">@Icons.Svg("speedometer2") System info</a></li>
+                                    </ul>
+                                </li>
                                 @* Part 5a1/5a2a/5a2b: AI pages grouped in one dropdown. *@
                                 <li class="nav-item dropdown">
                                     <a class="nav-link tl-navlink dropdown-toggle @On("/sysadmin/prompts") @On("/sysadmin/providers") @On("/sysadmin/settings") @On("/sysadmin/aitest") @On("/sysadmin/aireads") @On("/sysadmin/aihelp")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">@Icons.Svg("cpu") AI</a>
