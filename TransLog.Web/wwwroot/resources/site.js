@@ -39,3 +39,57 @@ document.querySelectorAll('[data-share]').forEach(function (box) {
         });
     }
 });
+
+// Confirm before sending (5d fix 2): a form with data-confirm="question" asks in a Bootstrap modal instead of the
+// browser's own confirm box. Optional data-confirm-title and data-confirm-ok (the button text). Listens on the
+// document, so rows added later by the live lists (page-capture-live.js) work too. Text is set with textContent.
+(function () {
+    var modal = null, pending = null;
+
+    function box() {
+        var el = document.getElementById('tlConfirm');
+        if (el) return el;
+        el = document.createElement('div');
+        el.className = 'modal fade';
+        el.id = 'tlConfirm';
+        el.tabIndex = -1;
+        el.setAttribute('aria-hidden', 'true');
+        el.setAttribute('aria-labelledby', 'tlConfirmTitle');
+        el.innerHTML =
+            '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
+            '<div class="modal-header"><h2 class="modal-title h5" id="tlConfirmTitle"></h2>' +
+            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
+            '<div class="modal-body"><p class="mb-0" data-confirm-text></p></div>' +
+            '<div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>' +
+            '<button type="button" class="btn btn-danger" data-confirm-yes></button></div>' +
+            '</div></div>';
+        document.body.appendChild(el);
+        el.querySelector('[data-confirm-yes]').addEventListener('click', function () {
+            var form = pending;
+            pending = null;
+            modal.hide();
+            if (!form) return;
+            form.dataset.confirmed = 'true';
+            if (form.requestSubmit) form.requestSubmit(); else form.submit();
+        });
+        el.addEventListener('hidden.bs.modal', function () { pending = null; });
+        modal = bootstrap.Modal.getOrCreateInstance(el);
+        return el;
+    }
+
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-confirm')) return;
+        if (form.dataset.confirmed === 'true') {
+            delete form.dataset.confirmed;
+            return;
+        }
+        e.preventDefault();
+        var el = box();
+        el.querySelector('#tlConfirmTitle').textContent = form.getAttribute('data-confirm-title') || 'Please confirm';
+        el.querySelector('[data-confirm-text]').textContent = form.getAttribute('data-confirm');
+        el.querySelector('[data-confirm-yes]').textContent = form.getAttribute('data-confirm-ok') || 'OK';
+        pending = form;
+        modal.show();
+    });
+})();

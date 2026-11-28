@@ -57,6 +57,9 @@ public class Part5b2Tests(TestApp app) : IClassFixture<TestApp>
         Assert.Contains("name=\"v.litres\"", page);
         Assert.Contains("value=\"412.5\"", page);
         Assert.Contains("Remove this slip", page);
+        // Fix: the confirm is a Bootstrap modal (data-confirm, site.js), not the browser's confirm box.
+        Assert.Contains("data-confirm-title=\"Remove this slip?\"", page);
+        Assert.DoesNotContain("return confirm(", page);
         Assert.Contains($"/files/capture/", page);
 
         // A bad number: nothing is saved.

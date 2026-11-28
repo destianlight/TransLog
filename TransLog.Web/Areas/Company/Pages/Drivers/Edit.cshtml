@@ -29,7 +29,7 @@
                 @if (photo.PhotoPath is not null)
                 {
                     <form method="post" asp-page-handler="RemovePhoto" asp-route-id="@Model.Id" class="text-center mt-3"
-                          onsubmit="return confirm('Remove this photo?');">
+                          data-confirm="The driver's picture is deleted; you or the driver can add a new one." data-confirm-title="Remove this photo?" data-confirm-ok="Remove">
                         <button type="submit" class="btn btn-sm btn-outline-danger">@Icons.Svg("trash") Remove photo</button>
                     </form>
                 }
