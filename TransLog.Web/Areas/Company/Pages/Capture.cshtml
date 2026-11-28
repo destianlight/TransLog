@@ -1,15 +1,15 @@
 @page
 @model CaptureModel
 @{
-    ViewData["Title"] = "Capture";
+    ViewData["Title"] = "Capture slip";
 }
 
 <section class="tl-section pt-4 pb-0">
     <div class="container" style="max-width: 960px">
         @Html.AntiForgeryToken()
         <div class="d-flex align-items-center gap-2 mb-3">
-            <h1 class="tl-h2 mb-0 me-auto">Capture</h1>
-            <a class="btn btn-outline-secondary" asp-page="/Captures/Index">@Icons.Svg("images") Captures</a>
+            <h1 class="tl-h2 mb-0 me-auto">Capture slip</h1>
+            <a class="btn btn-outline-secondary" asp-page="/Captures/Index">@Icons.Svg("images") Captured slips</a>
         </div>
         <p class="text-body-secondary">Add slip photos from this computer or phone. Each photo becomes its own capture for the driver and vehicle you pick.</p>
 
@@ -40,7 +40,7 @@
 
         <div class="tl-sendbar mt-3" id="sendbar" hidden>
             <span id="summary" class="small me-auto"></span>
-            <a class="btn btn-outline-secondary" id="toList" asp-page="/Captures/Index" hidden>See captures</a>
+            <a class="btn btn-outline-secondary" id="toList" asp-page="/Captures/Index" hidden>See captured slips</a>
             <button type="button" class="btn btn-tl" id="send">Send</button>
         </div>
     </div>

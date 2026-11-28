@@ -183,7 +183,7 @@ public class Part6aTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(CaptureStatus.Rejected, c.Status);
         Assert.Equal(RejectReason.Retake, c.RejectReason);
         Assert.Equal("Too dark", c.ReviewNote);
-        Assert.Contains("Rejected: Cannot be read", await HtmlAsync(owner, "/company/captures"));
+        Assert.Contains("Rejected: Cannot be read", await HtmlAsync(owner, "/company/captures?show=all"));
 
         // Approve and next on the last one: back to the list, all checked.
         var last = await Scenario.PostToAsync(owner, $"/company/captures/{second}", $"/company/captures/{second}?handler=Approve&next=true", new());
@@ -286,6 +286,58 @@ public class Part6aTests(TestApp app) : IClassFixture<TestApp>
         });
         Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
         Assert.DoesNotContain(await ChecksFlow.FlagsAsync(app, id), f => f.Rule == CheckRules.Registration);
+    }
+
+    [Fact]
+    public async Task Captured_slips_open_on_busy_filter_by_type_and_the_menu_has_a_slips_group()
+    {
+        var owner = await _s.CompanyWithOwnerAsync("Busy Co", "owner@busy.test");
+        var viewer = await _s.AddUserAndLoginAsync(owner, "Bea Viewer", "viewer@busy.test", "Viewer");
+        var waiting = await Part5bFlow.OfficeUploadAsync(owner, null);
+        var fuel = await Part5bFlow.OfficeUploadAsync(owner, null);
+        await MakeReadAsync(fuel);
+        var done = await Part5bFlow.OfficeUploadAsync(owner, null);
+        await MakeReadAsync(done);
+        await Part5bFlow.InDbAsync(app, db => db.Captures.IgnoreQueryFilters().Where(c => c.Id == done)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CaptureStatus.Approved)));
+        var notSure = await Part5bFlow.OfficeUploadAsync(owner, null);
+        DateTime? readAt = DateTime.UtcNow;
+        await Part5bFlow.InDbAsync(app, db => db.Captures.IgnoreQueryFilters().Where(c => c.Id == notSure)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CaptureStatus.NeedsReview).SetProperty(c => c.AiReadAt, readAt)));
+
+        // Opens on Busy: the approved slip only under All.
+        var list = await HtmlAsync(owner, "/company/captures");
+        Assert.Contains("Captured slips", list);
+        Assert.Contains("tl-slip-grid", list);
+        Assert.Contains($"data-row=\"{waiting}\"", list);
+        Assert.Contains($"data-row=\"{fuel}\"", list);
+        Assert.DoesNotContain($"data-row=\"{done}\"", list);
+        Assert.Contains("href=\"/company/captures?show=all\"", list);
+        Assert.Contains($"data-row=\"{done}\"", await HtmlAsync(owner, "/company/captures?show=all"));
+
+        // By type: fuel, or read without a type.
+        Assert.Contains("<option value=\"fuel\">Fuel slip</option>", list);
+        var fuelOnly = await HtmlAsync(owner, "/company/captures?show=all&type=fuel");
+        Assert.Contains($"data-row=\"{fuel}\"", fuelOnly);
+        Assert.Contains($"data-row=\"{done}\"", fuelOnly);
+        Assert.DoesNotContain($"data-row=\"{waiting}\"", fuelOnly);
+        Assert.DoesNotContain($"data-row=\"{notSure}\"", fuelOnly);
+        var none = await HtmlAsync(owner, "/company/captures?type=none");
+        Assert.Contains($"data-row=\"{notSure}\"", none);
+        Assert.DoesNotContain($"data-row=\"{waiting}\"", none);
+        Assert.DoesNotContain($"data-row=\"{fuel}\"", none);
+
+        // The menu: Slips group with Capture slip, Captured slips and Check slips; Viewers only Captured slips.
+        Assert.Contains("Capture slip</a>", list);
+        Assert.Contains("Captured slips</a>", list);
+        Assert.Contains("Check slips</a>", list);
+        var asViewer = await HtmlAsync(viewer, "/company/captures");
+        Assert.Contains("Captured slips</a>", asViewer);
+        Assert.DoesNotContain("Capture slip</a>", asViewer);
+        Assert.DoesNotContain("Check slips</a>", asViewer);
+
+        // No costs on company pages.
+        Assert.DoesNotContain("R0.0", await HtmlAsync(owner, $"/company/captures/{fuel}"));
     }
 
     [Fact]

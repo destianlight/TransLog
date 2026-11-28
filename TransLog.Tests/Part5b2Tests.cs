@@ -194,13 +194,13 @@ public class Part5b2Tests(TestApp app) : IClassFixture<TestApp>
         Assert.Contains("can no longer be removed", await refused.Content.ReadAsStringAsync());
 
         // A Viewer sees no buttons and cannot post.
-        var asViewer = await HtmlAsync(viewer, "/company/captures");
+        var asViewer = await HtmlAsync(viewer, "/company/captures?show=all"); // 6b fix 2: the list opens on Busy
         Assert.Contains($"data-row=\"{id}\"", asViewer);
         Assert.DoesNotContain("handler=Remove", asViewer);
         Assert.Equal(HttpStatusCode.NotFound,
             (await Scenario.PostToAsync(viewer, "/company/captures", $"/company/captures?handler=Remove&id={id}", new())).StatusCode);
 
-        var list = await HtmlAsync(owner, "/company/captures");
+        var list = await HtmlAsync(owner, "/company/captures?show=all");
         Assert.Contains("handler=Remove", list);
         var r = await Scenario.PostToAsync(owner, "/company/captures", $"/company/captures?handler=Remove&id={id}", new() { ["back"] = "" });
         Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);

@@ -13,7 +13,7 @@
 <section class="tl-section pt-4">
     <div class="container" style="max-width: 1140px" data-review="@s.Id">
         <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-            <a class="btn btn-sm btn-outline-secondary" href="/company/captures">&larr; Captures</a>
+            <a class="btn btn-sm btn-outline-secondary" href="/company/captures">&larr; Captured slips</a>
             <h1 class="tl-h2 mb-0 ms-1 me-auto">@((Model.TypeName ?? "Slip") + " #" + s.Id)</h1>
             @if (reviewing && Model.MoreToCheck > 0)
             {
@@ -34,6 +34,30 @@
         {
             <div class="alert alert-success py-2">@message</div>
         }
+        @if (TempData["AskReadAgain"] is string why && Model.Editable)
+        {
+            @* 6b fix 1: after a turn, asked once when the AI's read looks weak (shown by page-review.js). *@
+            <div class="modal fade" id="askReadAgain" tabindex="-1" aria-labelledby="askReadAgainTitle" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h2 class="modal-title h5" id="askReadAgainTitle">Read it again?</h2>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p>@("The photo is saved upright. The AI read it sideways: " + why + ".")</p>
+                            <p class="small text-body-secondary mb-0">The new values replace the values now on the slip; earlier changes stay in Changes.</p>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Not now</button>
+                            <form method="post" action="@(url + "?handler=Again")" asp-antiforgery="true" class="d-inline">
+                                <button type="submit" class="btn btn-tl">@Icons.Svg("arrow-repeat") Read again</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
         @if (Model.Errors.Count > 0)
         {
             <div class="alert alert-danger py-2" data-errors>
@@ -46,7 +70,7 @@
 
         <div class="row g-3">
             @* The photo: beside the form on a PC, on top on a phone. Tap opens it full size (pinch to zoom). *@
-            <div class="col-lg-5">
+            <div class="col-md-5">
                 <div class="tl-card p-2 tl-review-photo-box">
                     @if (Model.ImageId is int imageId)
                     {
@@ -59,13 +83,11 @@
                             @* Part 6b: turn the photo in the browser, then send the turned copy and read it again. *@
                             <form method="post" action="@(url + "?handler=Turn")" asp-antiforgery="true" data-turn-form
                                   class="d-flex flex-wrap justify-content-center align-items-center gap-2 mt-2"
-                                  data-photo="@("/files/capture/" + imageId)"
-                                  data-confirm="The turned photo replaces the one shown (the original is kept) and the AI reads it again (about R0.02). The new values replace the values now on the slip; earlier changes stay in Changes."
-                                  data-confirm-title="Turn and read again?" data-confirm-ok="Turn and read">
+                                  data-photo="@("/files/capture/" + imageId)">
                                 <input type="hidden" name="turn" value="0" />
                                 <button type="button" class="btn btn-sm btn-outline-secondary" data-turn="270" aria-label="Turn left">@Icons.Svg("arrow-counterclockwise")</button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary" data-turn="90" aria-label="Turn right">@Icons.Svg("arrow-clockwise")</button>
-                                <button type="submit" class="btn btn-sm btn-tl" data-turn-send hidden>Turn and read again</button>
+                                <button type="submit" class="btn btn-sm btn-tl" data-turn-send hidden>Save turned photo</button>
                                 <div class="w-100 text-center small text-danger" data-turn-error hidden></div>
                             </form>
                         }
@@ -77,7 +99,7 @@
                 </div>
             </div>
 
-            <div class="col-lg-7">
+            <div class="col-md-7">
                 <div class="tl-card p-3 mb-3 small">
                     <div class="d-flex flex-wrap gap-2 align-items-center mb-1">
                         <strong>@(Model.TypeName ?? "Type not sure")</strong>
@@ -120,7 +142,7 @@
                     }
                     @if (s.Status == CaptureStatus.Removed)
                     {
-                        <div class="mt-1">@Icons.Svg("trash") This slip was removed. Restore it on the Captures list under Removed.</div>
+                        <div class="mt-1">@Icons.Svg("trash") This slip was removed. Restore it on Captured slips under Removed.</div>
                     }
                     else
                     {
@@ -164,7 +186,7 @@
                     <details class="tl-card p-3 mb-3" data-read-again open="@(s.CaptureTypeId is null)">
                         <summary class="fw-semibold">@(s.CaptureTypeId is null ? "Choose the type and read it" : "Read again")</summary>
                         <form method="post" action="@(url + "?handler=Type")" asp-antiforgery="true" class="d-flex flex-wrap gap-2 mt-2"
-                              data-confirm="The AI reads the slip again as this type (about R0.02). The new values replace the values now on the slip; earlier changes stay in Changes."
+                              data-confirm="The AI reads the slip again as this type. The new values replace the values now on the slip; earlier changes stay in Changes."
                               data-confirm-title="Read this slip again?" data-confirm-ok="Read again">
                             <select name="typeId" class="form-select form-select-sm w-auto flex-grow-1" asp-items="Model.TypeChoices" aria-label="Type">
                                 <option value="">Choose the type…</option>
@@ -172,11 +194,11 @@
                             <button type="submit" class="btn btn-sm btn-tl">Read as this type</button>
                         </form>
                         <form method="post" action="@(url + "?handler=Read")" asp-antiforgery="true" class="mt-2"
-                              data-confirm="The AI reads the slip again from the start and finds the type itself (about R0.02). The new values replace the values now on the slip."
+                              data-confirm="The AI reads the slip again from the start and finds the type itself. The new values replace the values now on the slip."
                               data-confirm-title="Read this slip again?" data-confirm-ok="Read again">
                             <button type="submit" class="btn btn-sm btn-outline-secondary">@Icons.Svg("arrow-repeat") Read again (the AI finds the type)</button>
                         </form>
-                        <p class="small text-body-secondary mt-2 mb-0">Use this when the type is wrong or not sure, or the AI could not read it. A sideways photo: turn it under the photo instead.</p>
+                        <p class="small text-body-secondary mt-2 mb-0">Use this when the type is wrong or not sure, or the AI could not read it. A sideways photo: turn it under the photo and save it first.</p>
                     </details>
 
                     <form method="post" action="@(url + "?handler=Save")" asp-antiforgery="true" class="tl-card p-3 mb-3" id="reviewForm">
@@ -203,14 +225,16 @@
                         {
                             <h2 class="h6 mt-2">Values</h2>
                             <p class="small text-body-secondary">Compare with the photo and fix anything that is wrong. Leave a box empty when it is not on the slip.</p>
-                            foreach (var f in Model.Fields)
+                            @* 6b fix 2: two values per row on big screens. *@
+                            <div class="row g-2">
+                            @foreach (var f in Model.Fields)
                             {
                                 var name = "v." + f.Field.Key;
                                 var boxId = "v_" + f.Field.Key;
                                 var low = !f.Changed && f.Value is not null && f.Confidence is "low" or "medium";
                                 var missing = f.Field.Required && string.IsNullOrWhiteSpace(f.Value);
                                 var box = "form-control form-control-sm" + (low || missing || f.Flags.Count > 0 ? " border-warning" : "");
-                                <div class="mb-2" data-field="@f.Field.Key">
+                                <div class="col-12 col-xl-6" data-field="@f.Field.Key">
                                     <label class="form-label small mb-1 d-flex flex-wrap gap-1 align-items-center" for="@boxId">
                                         <span>@(f.Field.Label + (f.Field.Unit is { Length: > 0 } u ? " (" + u + ")" : "") + (f.Field.Required ? " *" : ""))</span>
                                         @if (f.Changed)
@@ -252,6 +276,7 @@
                                     }
                                 </div>
                             }
+                            </div>
                         }
 
                         <div class="d-flex flex-wrap gap-2 mt-3">

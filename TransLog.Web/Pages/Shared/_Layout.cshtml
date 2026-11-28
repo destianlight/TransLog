@@ -108,11 +108,22 @@
                                 var fleetOn = On("/company/drivers") + On("/company/vehicles") + On("/company/links");
                                 var companyOn = On("/company/users") + On("/company/settings") + On("/company/activity");
                                 <li class="nav-item"><a class="nav-link tl-navlink @OnExact("/company")" asp-area="Company" asp-page="/Index">@Icons.Svg("house") Home</a></li>
-                                if (canCapture)
-                                {
-                                    <li class="nav-item"><a class="nav-link tl-navlink @On("/company/capture")" asp-area="Company" asp-page="/Capture">@Icons.Svg("cloud-arrow-up") Capture</a></li>
-                                }
-                                <li class="nav-item"><a class="nav-link tl-navlink @On("/company/captures")" asp-area="Company" asp-page="/Captures/Index">@Icons.Svg("images") Captures</a></li>
+                                @* 6b fix 2: one group for slips ("Capture" and "Captures" side by side were confusing). *@
+                                var slipsOn = On("/company/capture") + On("/company/captures");
+                                <li class="nav-item dropdown">
+                                    <a class="nav-link tl-navlink dropdown-toggle @(slipsOn.Length > 0 ? "active" : "")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">@Icons.Svg("images") Slips</a>
+                                    <ul class="dropdown-menu dropdown-menu-end">
+                                        @if (canCapture)
+                                        {
+                                            <li><a class="dropdown-item tl-navlink @On("/company/capture")" asp-area="Company" asp-page="/Capture">@Icons.Svg("cloud-arrow-up") Capture slip</a></li>
+                                        }
+                                        <li><a class="dropdown-item tl-navlink @On("/company/captures")" asp-area="Company" asp-page="/Captures/Index">@Icons.Svg("images") Captured slips</a></li>
+                                        @if (canCapture)
+                                        {
+                                            <li><a class="dropdown-item tl-navlink" href="/company/captures?handler=Next">@Icons.Svg("list-check") Check slips</a></li>
+                                        }
+                                    </ul>
+                                </li>
                                 if (fleetAdmin)
                                 {
                                     <li class="nav-item dropdown">

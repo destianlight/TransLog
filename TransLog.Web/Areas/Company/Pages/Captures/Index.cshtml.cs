@@ -79,6 +79,13 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
 
     public int? VehicleId { get; private set; }
 
+    /// <summary>6b fix 2: a type key, or <see cref="NoType"/> for slips read without a type ("Type not sure").</summary>
+    public string? TypeKey { get; private set; }
+
+    public const string NoType = "none";
+
+    public List<SelectListItem> TypeChoices { get; private set; } = [];
+
     /// <summary>Part 5c1: show only this slip (the "#12" links of the checks); every status, removed too.</summary>
     public int? SlipId { get; private set; }
 
@@ -89,11 +96,14 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
     /// <summary>Part 6a: slips being checked ("To check: N · Start").</summary>
     public int ToCheck { get; private set; }
 
-    public bool Filtered => Show != CaptureShow.All || From is not null || To is not null || DriverId is not null || VehicleId is not null || SlipId is not null;
+    /// <summary>6b fix 2: the list opens on Busy (slips still waiting, being read or being checked).</summary>
+    public const CaptureShow DefaultShow = CaptureShow.Busy;
 
-    public async Task OnGetAsync(string? show, string? from, string? to, int? driverId, int? vehicleId, int p = 1, int? slip = null)
+    public bool Filtered => Show != DefaultShow || From is not null || To is not null || DriverId is not null || VehicleId is not null || SlipId is not null || TypeKey is not null;
+
+    public async Task OnGetAsync(string? show, string? from, string? to, int? driverId, int? vehicleId, int p = 1, int? slip = null, string? type = null)
     {
-        ReadFilters(show, from, to, driverId, vehicleId, p, slip);
+        ReadFilters(show, from, to, driverId, vehicleId, p, slip, type);
         var query = ApplyFilters(db.Captures.AsNoTracking());
 
         // Newest photo first, so an old slip sent today is still on top.
@@ -120,10 +130,11 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
         return LocalRedirect("/company/captures");
     }
 
-    private void ReadFilters(string? show, string? from, string? to, int? driverId, int? vehicleId, int p, int? slip = null)
+    private void ReadFilters(string? show, string? from, string? to, int? driverId, int? vehicleId, int p, int? slip = null, string? type = null)
     {
         SlipId = slip is > 0 ? slip : null;
-        Show = CaptureProgress.ParseShow(show);
+        Show = string.IsNullOrEmpty(show) ? DefaultShow : CaptureProgress.ParseShow(show);
+        TypeKey = string.IsNullOrWhiteSpace(type) || type.Length > 40 ? null : type.Trim().ToLowerInvariant();
         From = AppCulture.ParseDay(from);
         To = AppCulture.ParseDay(to);
         DriverId = driverId is > 0 ? driverId : null;
@@ -147,6 +158,11 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
             query = query.Where(c => c.DriverId == d);
         if (VehicleId is int v)
             query = query.Where(c => c.VehicleId == v);
+        // 6b fix 2: by type key (a company's own version of a type has the same key), or read without a type.
+        if (TypeKey == NoType)
+            query = query.Where(c => c.CaptureTypeId == null && c.AiReadAt != null);
+        else if (TypeKey is string key)
+            query = query.Where(c => c.CaptureType != null && c.CaptureType.Key == key);
         return query;
     }
 
@@ -164,6 +180,13 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
                 .ToListAsync())
             .Select(x => new SelectListItem(x.IsActive ? x.RegistrationNo : x.RegistrationNo + " (off)", x.Id.ToString(CultureInfo.InvariantCulture), x.Id == VehicleId))
             .ToList();
+        if (User.GetCompanyId() is int companyId)
+        {
+            TypeChoices = (await TransLog.Web.Ai.PromptSet.ForCompanyAsync(db, companyId)).Types
+                .Select(t => new SelectListItem(t.Name, t.Key, t.Key == TypeKey))
+                .ToList();
+            TypeChoices.Add(new SelectListItem("Type not sure", NoType, TypeKey == NoType));
+        }
     }
 
     /// <summary>
@@ -171,9 +194,9 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
     /// The page's filters come along (for Back); with <paramref name="match"/> (5b2, a new slip to put on top) the row is
     /// only found when it fits those filters.
     /// </summary>
-    public async Task<IActionResult> OnGetRowAsync(int id, bool match, string? show, string? from, string? to, int? driverId, int? vehicleId, int p = 1, int? slip = null)
+    public async Task<IActionResult> OnGetRowAsync(int id, bool match, string? show, string? from, string? to, int? driverId, int? vehicleId, int p = 1, int? slip = null, string? type = null)
     {
-        ReadFilters(show, from, to, driverId, vehicleId, p, slip);
+        ReadFilters(show, from, to, driverId, vehicleId, p, slip, type);
         var query = match ? ApplyFilters(db.Captures.AsNoTracking()) : db.Captures.AsNoTracking();
         var rows = await RowsAsync(query.Where(c => c.Id == id));
         return rows.Count == 0 ? NotFound() : Partial(RowView, rows[0]);
@@ -283,7 +306,7 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
     {
         var values = new Dictionary<string, string>();
         var s = show ?? Show;
-        if (s != CaptureShow.All)
+        if (s != DefaultShow)
             values["show"] = s.ToString().ToLowerInvariant();
         if (From is DateOnly f)
             values["from"] = Day(f);
@@ -293,6 +316,8 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
             values["driverId"] = d.ToString(CultureInfo.InvariantCulture);
         if (VehicleId is int v)
             values["vehicleId"] = v.ToString(CultureInfo.InvariantCulture);
+        if (TypeKey is string key)
+            values["type"] = key;
         if (page is > 1)
             values["p"] = page.Value.ToString(CultureInfo.InvariantCulture);
         if (SlipId is int only && show is null) // a chip shows the whole list again

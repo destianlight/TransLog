@@ -2,17 +2,17 @@
 @model TransLog.Web.Areas.CompanyArea.Pages.Captures.IndexModel
 @using TransLog.Web.Captures
 @{
-    ViewData["Title"] = "Captures";
+    ViewData["Title"] = "Captured slips";
     var canCapture = User.IsInRole(Roles.Owner) || User.IsInRole(Roles.Admin) || User.IsInRole(Roles.Capturer);
 }
 
 <section class="tl-section pt-4">
-    <div class="container" style="max-width: 960px">
+    <div class="container" style="max-width: 1320px">
         <div class="d-flex align-items-center gap-2 mb-3">
-            <h1 class="tl-h2 mb-0 me-auto">Captures</h1>
+            <h1 class="tl-h2 mb-0 me-auto">Captured slips</h1>
             @if (canCapture)
             {
-                <a class="btn btn-tl" asp-page="/Capture">@Icons.Svg("cloud-arrow-up") Capture</a>
+                <a class="btn btn-tl" asp-page="/Capture">@Icons.Svg("cloud-arrow-up") Capture slip</a>
             }
         </div>
 
@@ -39,7 +39,7 @@
         </div>
 
         <div class="tl-filters mb-2">
-            @foreach (var show in new[] { CaptureShow.All, CaptureShow.Busy, CaptureShow.Done, CaptureShow.Checks, CaptureShow.Removed })
+            @foreach (var show in new[] { CaptureShow.Busy, CaptureShow.All, CaptureShow.Done, CaptureShow.Checks, CaptureShow.Removed })
             {
                 <a class="btn btn-sm @(Model.Show == show && Model.SlipId is null ? "btn-tl" : "btn-outline-secondary")" asp-page="/Captures/Index" asp-all-route-data="Model.With(show)">@CaptureProgress.ShowLabel(show)</a>
             }
@@ -55,7 +55,7 @@
         }
 
         <form method="get" class="row g-2 align-items-end mb-3">
-            @if (Model.Show != CaptureShow.All)
+            @if (Model.Show != CaptureShow.Busy)
             {
                 <input type="hidden" name="show" value="@Model.Show.ToString().ToLowerInvariant()" />
             }
@@ -69,19 +69,26 @@
                 <input type="date" id="to" name="to" class="form-control form-control-sm"
                        value="@(Model.To is DateOnly t ? TransLog.Web.Areas.CompanyArea.Pages.Captures.IndexModel.Day(t) : "")" />
             </div>
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-2">
                 <label class="form-label small mb-1" for="driverId">Driver</label>
                 <select id="driverId" name="driverId" class="form-select form-select-sm" asp-items="Model.DriverChoices">
                     <option value="">All drivers</option>
                 </select>
             </div>
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-2">
                 <label class="form-label small mb-1" for="vehicleId">Vehicle</label>
                 <select id="vehicleId" name="vehicleId" class="form-select form-select-sm" asp-items="Model.VehicleChoices">
                     <option value="">All vehicles</option>
                 </select>
             </div>
-            <div class="col-12 col-md-2 d-flex gap-2">
+            @* 6b fix 2: filter by type. *@
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="type">Type</label>
+                <select id="type" name="type" class="form-select form-select-sm" asp-items="Model.TypeChoices">
+                    <option value="">All types</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2 d-flex gap-2">
                 <button type="submit" class="btn btn-sm btn-tl flex-grow-1">Filter</button>
                 @if (Model.Filtered)
                 {
@@ -91,8 +98,8 @@
         </form>
 
         @* Part 5b2: the list is always there, so new slips can be put on top by page-capture-live.js. *@
-        <div id="liveEmpty" class="tl-card p-3 text-body-secondary" hidden="@(Model.Rows.Count > 0)">@(Model.Filtered || Model.PageNo > 1 ? "No captures for this choice." : "No captures yet.")</div>
-        <div id="liveList" class="d-flex flex-column gap-2">
+        <div id="liveEmpty" class="tl-card p-3 text-body-secondary" hidden="@(Model.Rows.Count > 0)">@(Model.Filtered || Model.PageNo > 1 ? "No slips for this choice." : "No slips are busy right now.")</div>
+        <div id="liveList" class="tl-slip-grid">
             @foreach (var r in Model.Rows)
             {
                 <partial name="_CaptureRow" model="r" />

@@ -401,9 +401,10 @@ a.tl-avatar-link .tl-avatar-edit {
 .tl-slip-photo { max-height: 70vh; object-fit: contain; }
 /* Part 6a: the office review page (photo beside the form on a PC, on top on a phone) */
 .tl-review-photo { max-height: 45vh; object-fit: contain; }
-@media (min-width: 992px) {
+@media (min-width: 768px) {
     .tl-review-photo-box { position: sticky; top: 1rem; }
     .tl-review-photo { max-height: 85vh; }
 }
-/* Part 6b: the photo turns on screen before it is sent */
-.tl-review-photo { transition: transform .2s ease; }
+/* 6b fix 2: Captured slips in two columns on wide screens */
+.tl-slip-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+@media (min-width: 992px) { .tl-slip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -236,7 +236,8 @@ public class Part4bTests(TestApp app) : IClassFixture<TestApp>
         var list = await HtmlAsync(viewer, "/company/captures");
         Assert.DoesNotContain("href=\"/company/drivers\"", list); // no Fleet menu for a Viewer
         Assert.DoesNotContain("href=\"/company/users\"", list);   // no Company menu for a Viewer
-        Assert.Matches("class=\"nav-link tl-navlink active\"[^>]*href=\"/company/captures\"", list);
+        // 6b fix 2: the slip pages are in the Slips group.
+        Assert.Matches("class=\"dropdown-item tl-navlink active\"[^>]*href=\"/company/captures\"", list);
     }
 
     [Fact]
