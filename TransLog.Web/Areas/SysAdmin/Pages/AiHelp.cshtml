@@ -50,10 +50,11 @@
                     <tr><td>Shared system prompt</td><td><code>system</code></td><td>Rules for every call: read only what is printed, null when missing, S is not 8, dates as YYYY-MM-DD, ignore camera stamps, one json answer.</td></tr>
                     <tr><td>Type detection</td><td><code>detect</code></td><td>Step 1. Lists the company's types through <code>{types}</code> and asks for one key.</td></tr>
                     <tr><td>Capture type</td><td><code>fuel</code>, <code>weighbridge</code>, <code>odometer</code>, <code>receipt</code>, or your own</td><td>Step 2. A description (read by step 1), a field table and the reading prompt with hints.</td></tr>
+                    <tr><td>Platform task</td><td><code>price_check</code></td><td>Not about slips: the prompt for AI providers › <a href="#pricecheck">Check provider</a>. Global and always on.</td></tr>
                 </tbody>
             </table>
         </div>
-        <p>The six built-in entries are added when the site starts if they are missing. Your changes are never overwritten. The <strong>key</strong> never changes after an entry is made; "other" cannot be used as a key.</p>
+        <p>The seven built-in entries (with the price check) are added when the site starts if they are missing. Your changes are never overwritten. The <strong>key</strong> never changes after an entry is made; "other" and "price_check" cannot be used as a type key.</p>
 
         <h2 id="placeholders" class="h4 mt-5">3. {types} and {fields}</h2>
         <p>You can write every prompt in plain words: TransLog adds the list of types, the list of fields and the json instruction by itself. If you want them somewhere in the middle of your text, put these two words where they should go:</p>
@@ -218,6 +219,7 @@ Answer in json exactly in this shape …
             <li>A key in the server settings (<code>Ai:Providers:deepseek:ApiKey</code>) wins over a typed one; the page then says "from server settings".</li>
             <li>Only providers that are <strong>on and have a key</strong> can be chosen. The global provider, or one a company uses, cannot be switched off until you choose another.</li>
             <li>A company can have its own provider on its company page (SysAdmin › Companies › the company › <strong>AI provider</strong>). "Use global" follows Platform settings.</li>
+            <li><strong>Official domain</strong> and <strong>Pricing page</strong> are used by <a href="#pricecheck">Check provider</a>: prices are only taken from pages on the official domain.</li>
             <li>For now only DeepSeek's own API is built. OpenRouter and other providers can be added later as one more kind.</li>
             <li>Every change is in the Audit log (AiProviderCreated, AiProviderUpdated, CompanyAiProviderChanged); the key itself is never written there.</li>
         </ul>
@@ -231,6 +233,16 @@ Answer in json exactly in this shape …
             <li><strong>Typical slip</strong> shows what one slip costs with that price (two calls, about 2 400 tokens in, 600 out): about R0.01 to R0.02.</li>
             <li>Costs are estimates from the token counts the AI reports, not the provider's bill. Compare with the provider's usage page now and then. Chinese public holidays are counted as peak, so the estimate is a little high, never low.</li>
         </ul>
+
+        <h3 id="pricecheck" class="h5 mt-4">Check provider (find new prices)</h3>
+        <p>AI providers › <strong>Check provider</strong> (also on the Prices page) lets the AI copy the current prices from the provider's own pricing page. It takes 5 to 40 seconds and costs about R0.01 to R0.05.</p>
+        <ol>
+            <li>The AI <strong>reads the pricing page</strong> saved on the provider (edit page) with URL reading only: it cannot search, so it reads that page and nothing else.</li>
+            <li>Only when that page fails or has no prices for the model does a second call <strong>search</strong> for the current pricing page. TransLog keeps only an address on the provider's <strong>official domain</strong> (for DeepSeek deepseek.com and its subdomains) and reads that page the same read-only way. Prices never come from search results: in tests most search results were other sites with old prices.</li>
+            <li>You see <strong>Now / Found</strong> side by side. A change of more than 50% or an empty value is red. Notices about the model (retired, renamed, no longer reads images) are shown in yellow; TransLog never changes the model itself.</li>
+            <li><strong>Apply</strong> adds the found prices as a new price row from today (shown as "Price check" on the Prices page) and saves the page as the pricing page. Old slips keep their cost. When the prices are the same as now, there is nothing to apply.</li>
+        </ol>
+        <p>"No prices found" means neither page gave prices: open the provider's site yourself, put the right page in <em>Pricing page</em> on the edit page and check again, or add the row by hand. The prompt it uses is <strong>Price check</strong> under AI prompts › Platform tasks (versions and Restore as usual). Each check is in the Audit log (AiPriceChecked), each Apply too (AiPriceAdded).</p>
 
         <h2 id="settings" class="h4 mt-5">13. Platform settings</h2>
         <ul>
@@ -290,7 +302,7 @@ Answer in json exactly in this shape …
 
         <h2 id="later" class="h4 mt-5">17. What comes later</h2>
         <ul class="small">
-            <li><strong>5d2:</strong> "Check provider" finds new prices on the provider's own site for you to approve.</li>
+            <li><strong>Part 6:</strong> the review page: correct, approve or reject the slips waiting in Being checked.</li>
             <li><strong>Part 7:</strong> the full type editor (choice lists, vehicle and driver pickers), companies' own types, and photo checks such as "Is an open diesel cap visible?".</li>
         </ul>
     </div>

@@ -1,0 +1,158 @@
+@page "{id:int}"
+@model TransLog.Web.Areas.SysAdmin.Pages.Providers.CheckModel
+@using TransLog.Web.Ai
+@{
+    ViewData["Title"] = "Check provider: " + Model.Provider.Name;
+    var r = Model.Result;
+}
+
+<section class="tl-section">
+    <div class="container" style="max-width: 860px">
+        <p class="mb-2 d-flex justify-content-between"><a asp-page="Prices" asp-route-id="@Model.Provider.Id">&larr; Prices</a><a href="/sysadmin/aihelp#pricecheck">@Icons.Svg("question-circle") Help</a></p>
+        <h1 class="tl-h2 mb-1">Check provider</h1>
+        <p class="text-body-secondary">
+            @Model.Provider.Name · model <code>@Model.Provider.Model</code> · official domain <code>@(Model.Provider.OfficialDomain ?? "(not set)")</code>.
+            The AI reads the provider's own pricing page and copies the prices. Only pages on the official domain are used.
+            Nothing changes until you tap <strong>Apply</strong>.
+        </p>
+
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger small" role="alert"></div>
+
+        <form method="post" asp-page-handler="Run" asp-route-id="@Model.Provider.Id" class="tl-card mb-4">
+            <div class="small mb-2">
+                Pricing page: @if (Model.Provider.PricingUrl is string url)
+                {
+                    <a href="@url" target="_blank" rel="noopener">@url</a>
+                }
+                else
+                {
+                    <span>not set: the AI starts at the official domain.</span>
+                }
+            </div>
+            <button type="submit" class="btn btn-tl" data-check-run>@Icons.Svg("arrow-repeat") Check now</button>
+            <div class="form-text">Takes 5 to 40 seconds and costs about R0.01 to R0.05. When the page has no prices, the AI searches for the current pricing page on the official domain and reads that.</div>
+        </form>
+
+        @if (r is not null)
+        {
+            var tone = r.Outcome switch
+            {
+                PriceCheckOutcome.Found => r.SameAsNow ? "info" : "success",
+                PriceCheckOutcome.NoPrices => "warning",
+                _ => "danger",
+            };
+            <div class="@("alert alert-" + tone)" data-check-outcome="@r.Outcome">@r.Message</div>
+
+            if (r.Warnings.Count > 0)
+            {
+                <div class="alert alert-warning" data-check-warnings>
+                    <ul class="mb-0">
+                        @foreach (var w in r.Warnings)
+                        {
+                            <li>@w</li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            if (r.Found is not null)
+            {
+                <div class="table-responsive">
+                    <table class="table small align-middle" data-check-table>
+                        <thead><tr><th></th><th>Now</th><th>Found</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var row in r.Rows)
+                            {
+                                var red = row.Diff is PriceDiff.Big or PriceDiff.Empty;
+                                <tr data-diff="@row.Diff">
+                                    <td>@row.Label</td>
+                                    <td>@row.Now</td>
+                                    <td class="@(red ? "text-danger fw-bold" : row.Diff == PriceDiff.Changed ? "fw-bold" : "")">@row.Found</td>
+                                    <td class="@(red ? "text-danger" : "text-body-secondary")">@(row.Diff switch
+                                    {
+                                        PriceDiff.Same => "same",
+                                        PriceDiff.Changed => "changed",
+                                        PriceDiff.Big => "changed more than 50%",
+                                        _ => "empty",
+                                    })</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                if (r.Found.Notes is string notes)
+                {
+                    <p class="small text-body-secondary">Page notes: @notes</p>
+                }
+                if (r.OtherModels.Count > 0)
+                {
+                    <p class="small text-body-secondary">Other models on the page: @string.Join(", ", r.OtherModels)</p>
+                }
+            }
+
+            if (r.CanApply)
+            {
+                <form method="post" asp-page-handler="Apply" asp-route-id="@Model.Provider.Id" class="tl-card mb-4" data-check-apply>
+                    <input type="hidden" name="SourceUrl" value="@Model.SourceUrl" />
+                    <input type="hidden" name="Apply.Model" value="@Model.Apply.Model" />
+                    <input type="hidden" name="Apply.Input" value="@Model.Apply.Input" />
+                    <input type="hidden" name="Apply.Cached" value="@Model.Apply.Cached" />
+                    <input type="hidden" name="Apply.Output" value="@Model.Apply.Output" />
+                    <input type="hidden" name="Apply.OffPeakInput" value="@Model.Apply.OffPeakInput" />
+                    <input type="hidden" name="Apply.OffPeakCached" value="@Model.Apply.OffPeakCached" />
+                    <input type="hidden" name="Apply.OffPeakOutput" value="@Model.Apply.OffPeakOutput" />
+                    <input type="hidden" name="Apply.PeakHours" value="@Model.Apply.PeakHours" />
+                    <input type="hidden" name="Apply.PeakDays" value="@Model.Apply.PeakDays" />
+                    <p class="small mb-2">Apply adds the found prices as a new price row from today (old slips keep their cost) and saves <a href="@Model.SourceUrl" target="_blank" rel="noopener">the page</a> as the pricing page.</p>
+                    <button type="submit" class="btn btn-tl">Apply: add as a new price row</button>
+                </form>
+            }
+
+            if (r.Steps.Count > 0)
+            {
+                <h2 class="h5 mt-4">Steps</h2>
+                <div class="table-responsive">
+                    <table class="table small align-middle">
+                        <thead><tr><th>Step</th><th>Seconds</th><th>Tokens in (cached) · out</th><th>Cost</th></tr></thead>
+                        <tbody>
+                            @foreach (var s in r.Steps)
+                            {
+                                <tr>
+                                    <td>
+                                        @s.Name
+                                        @if (s.Url is string su)
+                                        {
+                                            <div class="text-body-secondary text-break">@su</div>
+                                        }
+                                        @if (s.Error is string err)
+                                        {
+                                            <div class="text-danger">@err</div>
+                                        }
+                                    </td>
+                                    <td>@s.Duration.TotalSeconds.ToString("0.0")</td>
+                                    <td>@(s.Tokens.Input + " (" + s.Tokens.Cached + ") · " + s.Tokens.Output)</td>
+                                    <td>@(s.Usd is decimal usd ? AiPricing.Usd(Math.Round(usd, 6)) : "–")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="small">Total about @AiPricing.Rand(r.Zar) (@AiPricing.Usd(Math.Round(r.Usd, 6))). Prompt @(r.PromptVersion is int v ? PromptSet.VersionLabel(v) : "built in").</p>
+
+                foreach (var s in r.Steps)
+                {
+                    <details class="mb-2">
+                        <summary class="small">@s.Name: pages the tool used (@s.Pages.Count) and the answer</summary>
+                        <ul class="small text-break">
+                            @foreach (var p in s.Pages)
+                            {
+                                <li class="@(PriceCheck.OnDomain(p, Model.Provider.OfficialDomain) ? "" : "text-body-secondary")">@p</li>
+                            }
+                        </ul>
+                        <textarea class="form-control font-monospace small" rows="6" readonly data-share-text>@s.Json</textarea>
+                    </details>
+                }
+            }
+        }
+    </div>
+</section>

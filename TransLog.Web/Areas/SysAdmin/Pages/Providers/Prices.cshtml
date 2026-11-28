@@ -19,6 +19,9 @@
             <div class="alert alert-success">@message</div>
         }
 
+        <p><a class="btn btn-outline-secondary" asp-page="Check" asp-route-id="@Model.Provider.Id">@Icons.Svg("arrow-repeat") Check provider</a>
+            <span class="small text-body-secondary ms-1">The AI reads the provider's pricing page; you approve.</span></p>
+
         @if (Model.Provider.PricingUrl is string url)
         {
             <p class="small">Check the provider's own page: <a href="@url" target="_blank" rel="noopener">@url</a></p>

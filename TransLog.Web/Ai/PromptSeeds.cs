@@ -218,5 +218,29 @@ public static class PromptSeeds
                 {fields}
                 """,
         },
+        new()
+        {
+            Kind = PromptKind.Task,
+            Key = PromptRules.PriceCheckKey,
+            Name = "Price check (Check provider)",
+            Description = "Used by AI providers › Check provider (Part 5d2): the AI reads the provider's official pricing page and copies the prices. {url}, {domain} and {model} are filled in.",
+            Prompt = """
+                Read this page: {url}
+
+                It is the API pricing page of the AI provider whose official domain is {domain}. Copy the CURRENT prices exactly as printed.
+
+                Rules:
+                - Use only what this page prints. Never guess, never work anything out. Use null for anything not printed.
+                - Prices in US dollars per 1 million tokens, plain numbers with "." (0.3, not "$0.30").
+                - input_cache_miss is the normal input price; input_cache_hit is the cached input price (0 when cached input is free, null when not printed).
+                - When there are peak and off-peak (discount) prices, give both, and the peak hours in UTC as "HH:mm-HH:mm,HH:mm-HH:mm" plus the days, for example "Mon-Fri". Say which time zone the page printed. With one price all day, the off-peak prices and peak hours are null.
+                - List every model on the page, say whether it accepts image input, and copy any notice about a model being retired, renamed or replaced.
+                - Say especially what happens to the model "{model}".
+                - When the page has no prices (an error, a login page, a page that moved), answer with "models": [].
+
+                Answer with ONE json object only, no other text, exactly in this shape:
+                {"source_url":"https://...","page_date":null,"timezone_printed":"UTC","models":[{"model":"deepseek-flash","reads_images":true,"input_cache_miss":0.3,"input_cache_hit":0.006,"output":1.2,"offpeak_input_cache_miss":0.15,"offpeak_input_cache_hit":0.003,"offpeak_output":0.6,"peak_hours_utc":"01:00-04:00,06:00-10:00","peak_days":"Mon-Fri","notes":""}],"model_in_use":{"model":"{model}","still_available":true,"renamed_to":null,"retire_date":null,"notice":null}}
+                """,
+        },
     ];
 }

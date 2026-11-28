@@ -127,6 +127,10 @@
                     {
                         <span>Write the hints in plain words. The field list and the json example are added at <code>{fields}</code>, or at the end.</span>
                     }
+                    else if (Model.Kind == PromptKind.Task)
+                    {
+                        <span>Used by AI providers › Check provider. <code>{url}</code> (the page to read), <code>{domain}</code> and <code>{model}</code> are filled in; without <code>{url}</code> the page address is put first. Keep the json shape of the example: TransLog reads it.</span>
+                    }
                     else
                     {
                         <span>Rules for every AI call, in plain words.</span>
@@ -138,7 +142,14 @@
             @if (Model.LockedGlobal)
             {
                 <input type="hidden" name="Form.Scope" value="Global" />
-                <p class="small text-body-secondary">Global, always on: every company needs a system and a detection prompt. Use <em>Version for selected companies</em> to give some companies their own.</p>
+                @if (Model.Kind == PromptKind.Task)
+                {
+                    <p class="small text-body-secondary">Global, always on: a platform task, not about one company's slips.</p>
+                }
+                else
+                {
+                    <p class="small text-body-secondary">Global, always on: every company needs a system and a detection prompt. Use <em>Version for selected companies</em> to give some companies their own.</p>
+                }
             }
             else
             {

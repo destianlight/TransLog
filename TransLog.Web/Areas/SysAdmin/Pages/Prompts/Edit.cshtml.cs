@@ -184,7 +184,7 @@ public class EditModel(AppDbContext db, PromptService prompts) : PageModel
             FixedKey = entry.Key;
             LockedGlobal = PromptService.IsLockedGlobal(entry);
             Version = entry.CurrentVersion;
-            IsGlobalEntry = entry.Scope == PromptScope.Global;
+            IsGlobalEntry = entry.Scope == PromptScope.Global && entry.Kind != PromptKind.Task; // 5d2: tasks have no company versions
             if (entry.Kind == PromptKind.Type)
                 Preview = PromptSet.TypeText(entry);
             CopyBlock = PromptBlock.Write(entry);

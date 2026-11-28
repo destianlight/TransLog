@@ -35,6 +35,12 @@ public sealed class FakeVisionClient : IVisionClientFactory, IVisionClient
     public List<string> Deleted { get; } = [];
     public List<(string System, string FileId, string Prompt, int MaxTokens)> Asked { get; } = [];
 
+    /// <summary>Part 5d2: text-only calls with a web tool, in order.</summary>
+    public List<(string Prompt, WebTool Tool)> AskedWeb { get; } = [];
+
+    /// <summary>Part 5d2: answer per web call (prompt, tool) → answer; by default an empty json object and no pages.</summary>
+    public Func<string, WebTool, WebAnswer> Web { get; set; } = (_, _) => new WebAnswer(Ok("{}"), []);
+
     /// <summary>Upload answer; null = a working upload.</summary>
     public Func<VisionUpload?> Upload { get; set; } = () => null;
 
@@ -63,9 +69,11 @@ public sealed class FakeVisionClient : IVisionClientFactory, IVisionClient
             Uploaded.Clear();
             Deleted.Clear();
             Asked.Clear();
+            AskedWeb.Clear();
         }
         Upload = () => null;
         Answer = (_, _) => Ok("{}");
+        Web = (_, _) => new WebAnswer(Ok("{}"), []);
     }
 
     public IVisionClient? Create(AiProvider provider, string apiKey) => this;
@@ -98,6 +106,13 @@ public sealed class FakeVisionClient : IVisionClientFactory, IVisionClient
         lock (_lock)
             Deleted.Add(fileId);
         return Task.CompletedTask;
+    }
+
+    public Task<WebAnswer> AskWebAsync(string prompt, WebTool tool, int maxTokens, CancellationToken ct = default)
+    {
+        lock (_lock)
+            AskedWeb.Add((prompt, tool));
+        return Task.FromResult(Web(prompt, tool));
     }
 }
 

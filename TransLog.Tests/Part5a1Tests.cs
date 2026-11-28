@@ -452,7 +452,7 @@ public class PromptRuleTests
     public void Every_seeded_entry_passes_the_rules()
     {
         var seeds = PromptSeeds.All();
-        Assert.Equal(6, seeds.Count);
+        Assert.Equal(7, seeds.Count); // 5d2 added the price check (kind Task)
         foreach (var s in seeds)
         {
             s.Scope = PromptScope.Global;

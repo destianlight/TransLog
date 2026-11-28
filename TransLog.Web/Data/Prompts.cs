@@ -13,6 +13,9 @@ public enum PromptKind
 
     /// <summary>One capture type (fuel, weighbridge, …): description for the detector, field list and reading prompt.</summary>
     Type = 2,
+
+    /// <summary>Part 5d2: a platform task that is not about a slip (key "price_check": AI providers › Check provider). Global and always on.</summary>
+    Task = 3,
 }
 
 /// <summary>Who an entry is for. Stored as a number; never reorder.</summary>

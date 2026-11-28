@@ -59,7 +59,7 @@
                         {
                             <span class="text-danger">No price for @p.Model: costs cannot be worked out.</span>
                         }
-                        <div><a asp-page="Prices" asp-route-id="@p.Id">Prices and history</a></div>
+                        <div><a asp-page="Prices" asp-route-id="@p.Id">Prices and history</a> · <a asp-page="Check" asp-route-id="@p.Id" data-check-link>@Icons.Svg("arrow-repeat") Check provider</a></div>
                     </dd>
                     @if (r.Companies > 0)
                     {

@@ -154,6 +154,8 @@ builder.Services.AddScoped<CaptureChecks>();
 builder.Services.AddHttpClient(TransLog.Web.Ai.HttpRateFetcher.HttpName, c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<TransLog.Web.Ai.IRateFetcher, TransLog.Web.Ai.HttpRateFetcher>();
 builder.Services.AddScoped<TransLog.Web.Ai.ExchangeRates>();
+// Part 5d2: Check provider (the AI reads the provider's official pricing page; a SysAdmin applies the result).
+builder.Services.AddScoped<TransLog.Web.Ai.PriceCheck>();
 
 builder.Services.Configure<RequestLocalizationOptions>(o =>
 {

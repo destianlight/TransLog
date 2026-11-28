@@ -50,6 +50,9 @@ public static partial class PromptRules
     public const string SystemKey = "system";
     public const string DetectKey = "detect";
     public const string OtherKey = "other";
+
+    /// <summary>Part 5d2: the price check prompt (kind Task) used by AI providers › Check provider.</summary>
+    public const string PriceCheckKey = "price_check";
     public const string TypesPlaceholder = "{types}";
     public const string FieldsPlaceholder = "{fields}";
 
@@ -101,6 +104,7 @@ public static partial class PromptRules
     {
         SystemKey => PromptKind.System,
         DetectKey => PromptKind.Detect,
+        PriceCheckKey => PromptKind.Task,
         _ => PromptKind.Type,
     };
 
@@ -174,7 +178,7 @@ public static partial class PromptRules
         if (!IsValidKey(key))
             errors.Add(new("Key", "The key must start with a letter and have 2 to 40 lower case letters, digits or _."));
         else if (KindForKey(key) != kind || key == OtherKey)
-            errors.Add(new("Key", $"The keys \"{SystemKey}\", \"{DetectKey}\" and \"{OtherKey}\" are reserved."));
+            errors.Add(new("Key", $"The keys \"{SystemKey}\", \"{DetectKey}\", \"{PriceCheckKey}\" and \"{OtherKey}\" are reserved."));
 
         if (input.Name.Length == 0)
             errors.Add(new("Name", "Enter a name."));
@@ -197,6 +201,9 @@ public static partial class PromptRules
             if (!input.IsActive)
                 errors.Add(new("IsActive", "The global system and detection prompts cannot be switched off: no slip could be read."));
         }
+
+        if (kind == PromptKind.Task && input.Scope != PromptScope.Global)
+            errors.Add(new("Scope", "The price check prompt is for the whole platform: it stays Global."));
 
         if (kind == PromptKind.Type)
         {

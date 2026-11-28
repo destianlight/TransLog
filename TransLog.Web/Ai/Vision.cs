@@ -43,6 +43,19 @@ public sealed record VisionAnswer(
     public bool Ok => Failure == VisionFailure.None && Json is not null;
 }
 
+/// <summary>Which of the provider's own web tools a text-only call may use (Part 5d2).</summary>
+public enum WebTool
+{
+    /// <summary>Read only the links in the message (DeepSeek deepseek_read_url); no searching.</summary>
+    ReadUrl = 0,
+
+    /// <summary>Search the web (DeepSeek deepseek_web_search); used only to find a page, never for the prices.</summary>
+    Search = 1,
+}
+
+/// <summary>A text-only answer that may have used web tools: the answer and every page address the tools used.</summary>
+public sealed record WebAnswer(VisionAnswer Answer, IReadOnlyList<string> Pages);
+
 /// <summary>Talks to one AI provider about one photo (Part 5a2b). Built by <see cref="IVisionClientFactory"/>.</summary>
 public interface IVisionClient
 {
@@ -54,6 +67,12 @@ public interface IVisionClient
 
     /// <summary>Deletes the uploaded photo (the 1-hour expiry is the fallback). Never throws.</summary>
     Task DeleteAsync(string fileId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Part 5d2: a text-only call (no photo, no system prompt) with one of the provider's web tools, thinking off.
+    /// No json mode (DeepSeek refuses it together with the web tools): the json object is found in the answer text.
+    /// </summary>
+    Task<WebAnswer> AskWebAsync(string prompt, WebTool tool, int maxTokens, CancellationToken ct = default);
 }
 
 /// <summary>Makes the client for a provider's kind. Tests replace it with a fake (no paid calls in tests).</summary>
@@ -146,6 +165,85 @@ public sealed class DeepSeekVisionClient(HttpClient http, string baseUrl, string
         catch (Exception ex) when (ex is TaskCanceledException or HttpRequestException)
         {
             // The file expires after an hour anyway.
+        }
+    }
+
+    public async Task<WebAnswer> AskWebAsync(string prompt, WebTool tool, int maxTokens, CancellationToken ct = default)
+    {
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            using var request = Request(HttpMethod.Post, "/chat/completions");
+            request.Content = new StringContent(WebBody(model, prompt, tool, maxTokens), Encoding.UTF8, "application/json");
+            using var response = await http.SendAsync(request, ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode)
+                return new(new(null, null, default, null, watch.Elapsed, FailureFor(response.StatusCode), HttpError("Call", response.StatusCode, body)), []);
+            return new(ReadChat(body, watch.Elapsed), ReadPages(body));
+        }
+        catch (Exception ex) when ((ex is TaskCanceledException or HttpRequestException) && !ct.IsCancellationRequested)
+        {
+            return new(new(null, null, default, null, watch.Elapsed, VisionFailure.Provider, NoAnswer(ex)), []);
+        }
+    }
+
+    /// <summary>Part 5d2: one user message, one web tool, thinking off, temperature 0, no response_format.</summary>
+    public static string WebBody(string model, string prompt, WebTool tool, int maxTokens)
+    {
+        var body = new JsonObject
+        {
+            ["model"] = model,
+            ["messages"] = new JsonArray { new JsonObject { ["role"] = "user", ["content"] = prompt } },
+            ["tools"] = new JsonArray
+            {
+                new JsonObject { ["type"] = tool == WebTool.Search ? "deepseek_web_search" : "deepseek_read_url" },
+            },
+            ["thinking"] = new JsonObject { ["type"] = "disabled" },
+            ["temperature"] = 0,
+            ["max_tokens"] = maxTokens,
+            ["stream"] = false,
+        };
+        return body.ToJsonString();
+    }
+
+    /// <summary>Every page address in the tool calls and citations of an answer (message.server_tool_calls, message.annotations).</summary>
+    public static List<string> ReadPages(string body)
+    {
+        var pages = new List<string>();
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0
+                && choices[0].TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var name in new[] { "server_tool_calls", "annotations" })
+                    if (msg.TryGetProperty(name, out var part))
+                        Collect(part, pages);
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return pages.Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    private static void Collect(JsonElement e, List<string> pages)
+    {
+        if (e.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var x in e.EnumerateArray())
+                Collect(x, pages);
+        }
+        else if (e.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var p in e.EnumerateObject())
+            {
+                if (p.Value.ValueKind == JsonValueKind.String && p.Name is ("url" or "page" or "source_url")
+                    && p.Value.GetString() is string u && u.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                    pages.Add(u);
+                else
+                    Collect(p.Value, pages);
+            }
         }
     }
 
