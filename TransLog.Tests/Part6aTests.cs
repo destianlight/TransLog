@@ -217,7 +217,7 @@ public class Part6aTests(TestApp app) : IClassFixture<TestApp>
         var url = $"/company/captures/{id}";
 
         var page = await HtmlAsync(owner, url);
-        Assert.Contains("can only be rejected", page);
+        Assert.Contains("no type yet", page);
         Assert.DoesNotContain("handler=Approve", page);
         Assert.Contains("Reject this slip", page);
         var refused = await Scenario.PostToAsync(owner, url, url + "?handler=Approve", new());

@@ -54,6 +54,21 @@
                             <img src="/files/capture/@imageId" alt="Slip photo" class="img-fluid rounded tl-review-photo" />
                         </a>
                         <div class="small text-body-secondary text-center mt-1">Tap the photo to open it full size.</div>
+                        if (Model.Editable)
+                        {
+                            @* Part 6b: turn the photo in the browser, then send the turned copy and read it again. *@
+                            <form method="post" action="@(url + "?handler=Turn")" asp-antiforgery="true" data-turn-form
+                                  class="d-flex flex-wrap justify-content-center align-items-center gap-2 mt-2"
+                                  data-photo="@("/files/capture/" + imageId)"
+                                  data-confirm="The turned photo replaces the one shown (the original is kept) and the AI reads it again (about R0.02). The new values replace the values now on the slip; earlier changes stay in Changes."
+                                  data-confirm-title="Turn and read again?" data-confirm-ok="Turn and read">
+                                <input type="hidden" name="turn" value="0" />
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-turn="270" aria-label="Turn left">@Icons.Svg("arrow-counterclockwise")</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-turn="90" aria-label="Turn right">@Icons.Svg("arrow-clockwise")</button>
+                                <button type="submit" class="btn btn-sm btn-tl" data-turn-send hidden>Turn and read again</button>
+                                <div class="w-100 text-center small text-danger" data-turn-error hidden></div>
+                            </form>
+                        }
                     }
                     else
                     {
@@ -99,6 +114,10 @@
                     {
                         <div class="text-warning-emphasis mt-1">@Icons.Svg("exclamation-triangle") @note</div>
                     }
+                    @if (s.Status is CaptureStatus.Processing or CaptureStatus.Uploading)
+                    {
+                        <div class="mt-1" data-reading>@Icons.Svg("hourglass-split") Being read by the AI. This page updates by itself.</div>
+                    }
                     @if (s.Status == CaptureStatus.Removed)
                     {
                         <div class="mt-1">@Icons.Svg("trash") This slip was removed. Restore it on the Captures list under Removed.</div>
@@ -141,6 +160,25 @@
 
                 @if (Model.Editable)
                 {
+                    @* Part 6b: read again, as a type the office chooses or from the start. *@
+                    <details class="tl-card p-3 mb-3" data-read-again open="@(s.CaptureTypeId is null)">
+                        <summary class="fw-semibold">@(s.CaptureTypeId is null ? "Choose the type and read it" : "Read again")</summary>
+                        <form method="post" action="@(url + "?handler=Type")" asp-antiforgery="true" class="d-flex flex-wrap gap-2 mt-2"
+                              data-confirm="The AI reads the slip again as this type (about R0.02). The new values replace the values now on the slip; earlier changes stay in Changes."
+                              data-confirm-title="Read this slip again?" data-confirm-ok="Read again">
+                            <select name="typeId" class="form-select form-select-sm w-auto flex-grow-1" asp-items="Model.TypeChoices" aria-label="Type">
+                                <option value="">Choose the type…</option>
+                            </select>
+                            <button type="submit" class="btn btn-sm btn-tl">Read as this type</button>
+                        </form>
+                        <form method="post" action="@(url + "?handler=Read")" asp-antiforgery="true" class="mt-2"
+                              data-confirm="The AI reads the slip again from the start and finds the type itself (about R0.02). The new values replace the values now on the slip."
+                              data-confirm-title="Read this slip again?" data-confirm-ok="Read again">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">@Icons.Svg("arrow-repeat") Read again (the AI finds the type)</button>
+                        </form>
+                        <p class="small text-body-secondary mt-2 mb-0">Use this when the type is wrong or not sure, or the AI could not read it. A sideways photo: turn it under the photo instead.</p>
+                    </details>
+
                     <form method="post" action="@(url + "?handler=Save")" asp-antiforgery="true" class="tl-card p-3 mb-3" id="reviewForm">
                         <div class="row g-2 mb-2">
                             <div class="col-sm-6">
@@ -159,7 +197,7 @@
 
                         @if (s.CaptureTypeId is null)
                         {
-                            <p class="small text-body-secondary mb-2">This slip has no type yet, so there are no values and it can only be rejected. Choosing the type and reading it again comes in Part 6b.</p>
+                            <p class="small text-body-secondary mb-2">This slip has no type yet, so there are no values. Choose its type under the heading above, or reject it.</p>
                         }
                         else
                         {
@@ -300,7 +338,7 @@
 @functions {
     private static string ConfidenceCss(string confidence) => confidence switch
     {
-        "high" => "text-bg-light border",
+        "high" or "chosen" => "text-bg-light border",
         "medium" => "text-bg-warning",
         _ => "text-bg-danger",
     };

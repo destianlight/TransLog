@@ -56,6 +56,9 @@ public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview 
 
     public List<SelectListItem> DriverChoices { get; private set; } = [];
 
+    /// <summary>Part 6b: the company's types for "Read as this type".</summary>
+    public List<SelectListItem> TypeChoices { get; private set; } = [];
+
     /// <summary>Owner, Admin or Capturer (Viewers only look).</summary>
     public bool CanReview { get; private set; }
 
@@ -104,6 +107,69 @@ public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview 
             return Page();
         }
         return await AfterAsync(id, next, "Rejected.");
+    }
+
+    // ---- Part 6b: read again ----
+
+    /// <summary>Read again as the type the office chose (step 1 skipped).</summary>
+    public async Task<IActionResult> OnPostTypeAsync(int id, int? typeId)
+    {
+        if (!await LoadAsync(id) || !CanReview)
+            return NotFound();
+        var type = (await review.TypesAsync(Slip.CompanyId)).FirstOrDefault(t => t.Id == typeId);
+        if (type is null)
+        {
+            Errors.Add("Choose the type of this slip.");
+            return Page();
+        }
+        return await SentAsync(id, await review.ReadAgainAsync(Slip, User.GetUserId()!.Value, type, "Read again as " + type.Name, chosen: true));
+    }
+
+    /// <summary>Read again from the start (the AI finds the type again).</summary>
+    public async Task<IActionResult> OnPostReadAsync(int id)
+    {
+        if (!await LoadAsync(id) || !CanReview)
+            return NotFound();
+        return await SentAsync(id, await review.ReadAgainAsync(Slip, User.GetUserId()!.Value, null, "Read again (the AI finds the type)"));
+    }
+
+    /// <summary>
+    /// The photo turned in the browser (page-review.js): files <c>photo</c> and <c>thumb</c>, field <c>turn</c> (90, 180,
+    /// 270 clockwise). Sent by script: answers {"ok": true} or 400 {"ok": false, "error": "…"}.
+    /// </summary>
+    public async Task<IActionResult> OnPostTurnAsync(int id)
+    {
+        if (!await LoadAsync(id) || !CanReview)
+            return NotFound();
+        var form = await Request.ReadFormAsync();
+        var turn = int.TryParse(form["turn"], NumberStyles.None, CultureInfo.InvariantCulture, out var t) ? t : 0;
+        var photo = await BytesAsync(form.Files["photo"], CaptureUpload.MaxPhotoBytes);
+        var thumb = await BytesAsync(form.Files["thumb"], CaptureUpload.MaxThumbBytes);
+        var error = photo is null ? "No turned photo was sent, or it is too big." : await review.TurnAsync(Slip, photo, thumb, turn, User.GetUserId()!.Value);
+        if (Request.Headers["X-Requested-With"] == "fetch")
+            return error is null ? new JsonResult(new { ok = true }) : new JsonResult(new { ok = false, error }) { StatusCode = 400 };
+        return await SentAsync(id, error);
+    }
+
+    private static async Task<byte[]?> BytesAsync(IFormFile? file, int max)
+    {
+        if (file is null || file.Length == 0 || file.Length > max)
+            return null;
+        using var ms = new MemoryStream();
+        await file.CopyToAsync(ms);
+        return ms.ToArray();
+    }
+
+    private async Task<IActionResult> SentAsync(int id, string? error)
+    {
+        if (error is not null)
+        {
+            Errors.Add(error);
+            await LoadAsync(id);
+            return Page();
+        }
+        TempData["Message"] = "Sent to the AI again. This page updates by itself when it is read.";
+        return RedirectToPage(new { id });
     }
 
     /// <summary>Saves vehicle, driver and values (nothing when one value is wrong), then approves when asked.</summary>
@@ -231,9 +297,11 @@ public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview 
         var fields = PromptRules.FieldsFromJson(slip.CaptureType?.FieldsJson);
         var ai = AiValues(fields, slip.AiRawJson);
         var data = CaptureReader.ReadDataJson(slip.DataJson);
+        var sinceRead = edits.LastOrDefault(e => e.FieldKey == CaptureReview.ReadKey)?.Id ?? 0;
         Fields = fields.Select(f =>
             {
-                var mine = edits.Where(e => e.FieldKey == f.Key).ToList();
+                // Part 6b: after a read again, only changes made since count (the values came from the new read).
+                var mine = edits.Where(e => e.FieldKey == f.Key && e.Id > sinceRead).ToList();
                 ai.TryGetValue(f.Key, out var read);
                 var last = mine.LastOrDefault();
                 return new FieldView(f,
@@ -249,6 +317,7 @@ public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview 
         History = edits.OrderByDescending(e => e.At).ThenByDescending(e => e.Id)
             .Select(e => new EditView(e.At, Name(e.UserId), e.ByDriver,
                 e.FieldKey == CaptureReview.VehicleKey ? "Vehicle" : e.FieldKey == CaptureReview.DriverKey ? "Driver"
+                    : e.FieldKey == CaptureReview.ReadKey ? "Read again"
                     : labels.TryGetValue(e.FieldKey, out var l) ? l : e.FieldKey,
                 e.OldValue, e.NewValue))
             .ToList();
@@ -265,6 +334,9 @@ public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview 
                 .OrderBy(x => x.FirstName).ThenBy(x => x.Surname)
                 .Select(x => new SelectListItem(x.IsActive ? x.FirstName + " " + x.Surname : x.FirstName + " " + x.Surname + " (off)", x.Id.ToString(), x.Id == slip.DriverId))
                 .ToListAsync();
+            TypeChoices = (await review.TypesAsync(slip.CompanyId))
+                .Select(t => new SelectListItem(t.Name, t.Id.ToString(CultureInfo.InvariantCulture), t.Id == slip.CaptureTypeId))
+                .ToList();
         }
 
         if (slip.Status == CaptureStatus.NeedsReview)

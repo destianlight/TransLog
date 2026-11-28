@@ -305,11 +305,11 @@ Answer in json exactly in this shape …
             <li>Companies check every read slip on its own page (Captures › tap the photo, or <strong>To check · Start</strong>): the photo beside the values, the AI's confidence on each filled value, each check line with what to do, vehicle and driver.</li>
             <li>Corrections go to the values and the core columns and are kept per value with who changed them; <strong>AiRawJson is never changed</strong>, so the AI's answer stays to compare with (accuracy per field and per provider later).</li>
             <li><strong>Approve</strong> (needs a type) or <strong>Reject</strong> with a reason, each also "and next" (oldest slip first). The driver sees the outcome and the reason on his phone.</li>
+            <li><strong>Read again (6b):</strong> "Read as this type" skips step 1 and reads the slip with the type the office chose (the type confidence shows "chosen"); "Read again" runs both steps. <strong>Turn</strong> under the photo turns it in the browser and sends the turned copy (the original photo is kept), then reads it again with its type. A read again replaces the AI's answers and the values (earlier changes stay in the history) and its tokens and cost are added to the slip's, so AI reads shows the whole cost.</li>
         </ul>
 
         <h2 id="later" class="h4 mt-5">18. What comes later</h2>
         <ul class="small">
-            <li><strong>Part 6b:</strong> choose the type for "Type not sure" and read it again, and turn the photo and read it again.</li>
             <li><strong>Part 7:</strong> the full type editor (choice lists, vehicle and driver pickers), companies' own types, and photo checks such as "Is an open diesel cap visible?".</li>
         </ul>
     </div>

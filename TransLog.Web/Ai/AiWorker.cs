@@ -128,8 +128,19 @@ public class CaptureReader(AppDbContext db, SlipReader reader, IFileStore files,
             return ReadOutcome.CouldNotRead;
         }
 
-        var read = await reader.ReadAsync(capture.CompanyId, photo, null, ct);
-        Apply(capture, read, DateTime.UtcNow);
+        // Part 6b: a slip waiting with a type was sent back by the office (type chosen, or turned): read that type,
+        // step 1 is skipped. New slips wait without a type.
+        var typeKey = capture.CaptureTypeId is int typeId
+            ? await db.CaptureTypes.Where(t => t.Id == typeId).Select(t => t.Key).FirstOrDefaultAsync(ct)
+            : null;
+        // Part 6b: a read again adds its tokens and cost to what the slip already cost.
+        var before = capture.AiReadAt is null ? null : new Spent(capture.AiInputTokens, capture.AiCachedTokens, capture.AiOutputTokens, capture.AiCostUsd, capture.AiCostZar);
+
+        var read = await reader.ReadAsync(capture.CompanyId, photo, null, ct, typeKey);
+        var readAt = DateTime.UtcNow;
+        Apply(capture, read, readAt);
+        if (before is not null && capture.AiReadAt == readAt)
+            AddEarlier(capture, before);
         await KeepRemovedAsync(capture);
         await db.SaveChangesAsync(CancellationToken.None);
         // Part 5c1: the checks run once the slip is read (not while it still waits for the provider).
@@ -254,6 +265,23 @@ public class CaptureReader(AppDbContext db, SlipReader reader, IFileStore files,
         c.AiReadAt = now;
         c.AiMilliseconds = (int)Math.Min(int.MaxValue, r.Total.TotalMilliseconds);
     }
+
+    /// <summary>Part 6b: tokens and cost of the earlier reads of a slip.</summary>
+    public sealed record Spent(int? Input, int? Cached, int? Output, decimal? Usd, decimal? Zar);
+
+    /// <summary>Part 6b: a slip read again keeps the total of all its reads (AI reads and Part 10 add these up).</summary>
+    public static void AddEarlier(Capture c, Spent before)
+    {
+        c.AiInputTokens = Sum(c.AiInputTokens, before.Input);
+        c.AiCachedTokens = Sum(c.AiCachedTokens, before.Cached);
+        c.AiOutputTokens = Sum(c.AiOutputTokens, before.Output);
+        if (before.Usd is decimal usd)
+            c.AiCostUsd = (c.AiCostUsd ?? 0) + usd;
+        if (before.Zar is decimal zar)
+            c.AiCostZar = (c.AiCostZar ?? 0) + zar;
+    }
+
+    private static int? Sum(int? a, int? b) => a is null && b is null ? null : (a ?? 0) + (b ?? 0);
 
     /// <summary>{"litres": "412.5", "pump": null, …} in the order of the type's fields.</summary>
     public static string DataJsonOf(IEnumerable<ReadValue> values)

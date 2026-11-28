@@ -121,10 +121,11 @@ public class SlipModel(AppDbContext db, CaptureActions actions) : PageModel
 
         var data = CaptureReader.ReadDataJson(slip.DataJson);
         var edits = await db.CaptureEdits.AsNoTracking().Where(e => e.CaptureId == id).OrderBy(e => e.At).ThenBy(e => e.Id).ToListAsync();
+        var sinceRead = edits.LastOrDefault(e => e.FieldKey == CaptureReview.ReadKey)?.Id ?? 0;
         Fields = PromptRules.FieldsFromJson(slip.CaptureType?.FieldsJson)
             .Select(f =>
             {
-                var mine = edits.Where(e => e.FieldKey == f.Key).ToList();
+                var mine = edits.Where(e => e.FieldKey == f.Key && e.Id > sinceRead).ToList(); // Part 6b: since the last read again
                 return new FieldView(f, data.TryGetValue(f.Key, out var v) ? v : null,
                     mine.Count > 0 ? mine[0].OldValue : null,
                     mine.Any(e => e.ByDriver), mine.Any(e => !e.ByDriver));

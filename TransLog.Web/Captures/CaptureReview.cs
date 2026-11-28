@@ -1,7 +1,9 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using TransLog.Web.Ai;
 using TransLog.Web.Data;
 using TransLog.Web.Security;
+using TransLog.Web.Storage;
 
 namespace TransLog.Web.Captures;
 
@@ -10,13 +12,19 @@ namespace TransLog.Web.Captures;
 /// to check. Value corrections go through <see cref="CaptureActions.SaveValuesAsync"/> (same history as the driver's).
 /// The caller loaded the capture through the tenant filter and checked that the user may review.
 /// </summary>
-public class CaptureReview(AppDbContext db, AuditLogger audit, CaptureActions actions, CaptureChecks checks)
+public class CaptureReview(AppDbContext db, AuditLogger audit, CaptureActions actions, CaptureChecks checks, IFileStore files, AiQueue queue)
 {
     /// <summary>The CaptureEdit field keys for the vehicle and the driver (no type field starts with "@").</summary>
     public const string VehicleKey = "@vehicle";
     public const string DriverKey = "@driver";
 
     public const int MaxNote = 300;
+
+    /// <summary>Part 6b: the CaptureEdit key of a read again (old = the type before, new = what was asked).</summary>
+    public const string ReadKey = "@read";
+
+    /// <summary>Part 6b: an earlier photo replaced by a turned copy moves to this sort order and up (kept, never shown).</summary>
+    public const int ReplacedSortOrder = 100;
 
     /// <summary>The office may change the vehicle, driver and values, approve or reject only while it is being checked.</summary>
     public static bool Reviewable(Capture c) => c.Status == CaptureStatus.NeedsReview;
@@ -197,6 +205,103 @@ public class CaptureReview(AppDbContext db, AuditLogger audit, CaptureActions ac
             CaptureStatus.Uploading or CaptureStatus.Processing => "This slip is being read; try again in a moment.",
             _ => "This slip can no longer be changed.",
         };
+    }
+
+    // ---- Part 6b: read again ----
+
+    /// <summary>The company's types for the type picker (effective prompts, by name).</summary>
+    public async Task<IReadOnlyList<CaptureType>> TypesAsync(int companyId) => (await PromptSet.ForCompanyAsync(db, companyId)).Types;
+
+    /// <summary>
+    /// Sends a slip being checked back to the AI. With <paramref name="type"/> (chosen by the office) step 1 is skipped
+    /// and that type is read; without it the AI finds the type again. The new read replaces what the AI read and the
+    /// values (earlier corrections stay in the history); its cost is added to the slip's. Returns an error or null.
+    /// </summary>
+    public async Task<string?> ReadAgainAsync(Capture c, int userId, CaptureType? type, string what, bool chosen = false)
+    {
+        if (!Reviewable(c))
+            return await AlreadyAsync(c);
+        var oldType = c.CaptureTypeId is int t ? await db.CaptureTypes.Where(x => x.Id == t).Select(x => x.Name).FirstOrDefaultAsync() : null;
+        Edit(c, ReadKey, oldType ?? "Type not sure", what, userId, DateTime.UtcNow);
+        c.CaptureTypeId = type?.Id;
+        if (chosen && type is not null)
+            c.TypeChosenByUserId = userId;
+        c.Status = CaptureStatus.Processing;
+        c.ErrorMessage = null;
+        c.AiAttempts = 0;
+        c.AiNextTryAt = null;
+        c.AiLockedUntil = null;
+        audit.Add("CaptureReadAgain", $"#{c.Id}: {what}", c.CompanyId);
+        await db.SaveChangesAsync();
+        queue.Wake();
+        await actions.NotifyAsync(c);
+        return null;
+    }
+
+    /// <summary>How a turn is written in the history: "turned right", "turned left", "turned upside down".</summary>
+    public static string TurnText(int turn) => turn switch
+    {
+        90 => "Turned right",
+        270 => "Turned left",
+        _ => "Turned upside down",
+    };
+
+    /// <summary>
+    /// Part 6b: the browser turned the photo (90, 180 or 270 degrees clockwise) and sent the turned copy. It becomes the
+    /// slip's photo (a new CaptureImage, so its address is new and no phone shows an old copy); the earlier photo and
+    /// its file are kept (sort order 100+). Then the slip is read again with its type (step 1 only when it has none).
+    /// </summary>
+    public async Task<string?> TurnAsync(Capture c, byte[] photo, byte[]? thumb, int turn, int userId)
+    {
+        if (!Reviewable(c))
+            return await AlreadyAsync(c);
+        if (turn is not (90 or 180 or 270))
+            return "Turn the photo first.";
+        if (photo.Length == 0 || photo.Length > CaptureUpload.MaxPhotoBytes)
+            return "The turned photo is too big.";
+        if (JpegInfo.Read(photo) is not { } size || size.Width > CaptureUpload.MaxSide || size.Height > CaptureUpload.MaxSide)
+            return "The turned photo is not a JPEG photo.";
+        if (thumb is { Length: > CaptureUpload.MaxThumbBytes } || (thumb is not null && JpegInfo.Read(thumb) is null))
+            thumb = null;
+
+        var images = await db.CaptureImages.Where(i => i.CaptureId == c.Id).OrderBy(i => i.SortOrder).ToListAsync();
+        var current = images.FirstOrDefault();
+        if (current is null)
+            return "This slip has no photo.";
+
+        var now = DateTime.UtcNow;
+        var folder = string.Create(CultureInfo.InvariantCulture, $"captures/{c.CompanyId}/{now:yyyy}/{now:MM}");
+        var name = Guid.NewGuid().ToString("N");
+        var photoPath = $"{folder}/{name}.jpg";
+        var thumbPath = thumb is null ? null : $"{folder}/{name}-t.jpg";
+        await files.SaveAsync(photoPath, photo);
+        if (thumbPath is not null)
+            await files.SaveAsync(thumbPath, thumb!);
+
+        foreach (var old in images.Where(i => i.SortOrder < ReplacedSortOrder))
+            old.SortOrder += ReplacedSortOrder;
+        db.CaptureImages.Add(new CaptureImage
+        {
+            CompanyId = c.CompanyId,
+            CaptureId = c.Id,
+            FilePath = photoPath,
+            ThumbPath = thumbPath,
+            Width = size.Width,
+            Height = size.Height,
+            Bytes = photo.Length,
+            Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(photo)),
+            SortOrder = 0,
+            Rotation = (current.Rotation + turn) % 360,
+            RotatedBy = RotatedBy.Reviewer,
+            Source = current.Source,
+            Latitude = current.Latitude,
+            Longitude = current.Longitude,
+            Accuracy = current.Accuracy,
+            LocationTime = current.LocationTime,
+        });
+
+        var type = c.CaptureTypeId is int t ? await db.CaptureTypes.FirstOrDefaultAsync(x => x.Id == t) : null;
+        return await ReadAgainAsync(c, userId, type, TurnText(turn) + " and read again" + (type is null ? "" : " as " + type.Name));
     }
 
     /// <summary>Slips being checked, oldest first (the review queue).</summary>

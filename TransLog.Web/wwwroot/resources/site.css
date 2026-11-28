@@ -405,3 +405,5 @@ a.tl-avatar-link .tl-avatar-edit {
     .tl-review-photo-box { position: sticky; top: 1rem; }
     .tl-review-photo { max-height: 85vh; }
 }
+/* Part 6b: the photo turns on screen before it is sent */
+.tl-review-photo { transition: transform .2s ease; }

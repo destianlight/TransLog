@@ -105,14 +105,20 @@ public class SlipReader(AppDbContext db, AiProviders providers, AiKeys keys, IVi
     public const int DetectMaxTokens = 300;
     public const int ReadMaxTokens = 1500;
 
-    /// <summary>Reads with the company's provider, or with <paramref name="providerId"/> when given (AI test page).</summary>
-    public async Task<SlipRead> ReadAsync(int companyId, byte[] photo, int? providerId = null, CancellationToken ct = default)
+    /// <summary>The type confidence stored when the office chose the type (Part 6b; step 1 is not run).</summary>
+    public const string ChosenConfidence = "chosen";
+
+    /// <summary>
+    /// Reads with the company's provider, or with <paramref name="providerId"/> when given (AI test page).
+    /// Part 6b: with <paramref name="typeKey"/> (the office chose the type) step 1 is skipped and that type is read.
+    /// </summary>
+    public async Task<SlipRead> ReadAsync(int companyId, byte[] photo, int? providerId = null, CancellationToken ct = default, string? typeKey = null)
     {
         var watch = Stopwatch.StartNew();
         var result = new SlipRead { StartedAt = DateTime.UtcNow };
         try
         {
-            await RunAsync(result, companyId, photo, providerId, ct);
+            await RunAsync(result, companyId, photo, providerId, typeKey, ct);
         }
         finally
         {
@@ -121,7 +127,7 @@ public class SlipReader(AppDbContext db, AiProviders providers, AiKeys keys, IVi
         return result;
     }
 
-    private async Task RunAsync(SlipRead r, int companyId, byte[] photo, int? providerId, CancellationToken ct)
+    private async Task RunAsync(SlipRead r, int companyId, byte[] photo, int? providerId, string? typeKey, CancellationToken ct)
     {
         // Prompts first: the test page shows them even when no provider can be used.
         var prompts = await PromptSet.ForCompanyAsync(db, companyId);
@@ -158,6 +164,21 @@ public class SlipReader(AppDbContext db, AiProviders providers, AiKeys keys, IVi
             return;
         }
 
+        // Part 6b: the type chosen by the office must still be one of the company's types.
+        if (typeKey is not null)
+        {
+            r.Type = prompts.Types.FirstOrDefault(t => t.Key == typeKey);
+            r.TypeKey = typeKey;
+            r.DetectVersion = null;
+            if (r.Type is null)
+            {
+                r.Outcome = ReadOutcome.CouldNotRead;
+                r.Message = "Could not be read: the chosen type is no longer one of the company's types.";
+                return;
+            }
+            r.TypeConfidence = ChosenConfidence;
+        }
+
         var price = await AiPricing.FindAsync(db, provider.Id, provider.Model, r.StartedAt);
         var rate = await PlatformSettings.UsdToZarAsync(db);
 
@@ -172,22 +193,25 @@ public class SlipReader(AppDbContext db, AiProviders providers, AiKeys keys, IVi
 
         try
         {
-            // Step 1: detect the type.
-            var detect = await AskAsync(client, "Detect", r.SystemText, upload.FileId!, r.DetectText, DetectMaxTokens, price, rate, ct);
-            r.Steps.Add(detect.Step);
-            r.DetectRawJson = detect.Answer.Json;
-            if (!detect.Answer.Ok)
+            if (typeKey is null)
             {
-                Fail(r, detect.Answer);
-                return;
-            }
+                // Step 1: detect the type.
+                var detect = await AskAsync(client, "Detect", r.SystemText, upload.FileId!, r.DetectText, DetectMaxTokens, price, rate, ct);
+                r.Steps.Add(detect.Step);
+                r.DetectRawJson = detect.Answer.Json;
+                if (!detect.Answer.Ok)
+                {
+                    Fail(r, detect.Answer);
+                    return;
+                }
 
-            ReadDetect(r, prompts, detect.Answer.Json!);
-            if (r.Type is null)
-            {
-                r.Outcome = ReadOutcome.TypeNotSure;
-                r.Message = "Type not sure" + (r.TypeKey is null ? "." : $" (answered \"{r.TypeKey}\", {r.TypeConfidence ?? "no"} confidence).");
-                return;
+                ReadDetect(r, prompts, detect.Answer.Json!);
+                if (r.Type is null)
+                {
+                    r.Outcome = ReadOutcome.TypeNotSure;
+                    r.Message = "Type not sure" + (r.TypeKey is null ? "." : $" (answered \"{r.TypeKey}\", {r.TypeConfidence ?? "no"} confidence).");
+                    return;
+                }
             }
 
             // Step 2: read that type's fields.
