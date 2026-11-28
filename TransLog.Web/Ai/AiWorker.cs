@@ -54,7 +54,8 @@ public sealed class AiQueue
 /// <see cref="Capture.AiNextTryAt"/> = not before, <see cref="Capture.AiLockedUntil"/> = taken by a worker.
 /// Runs without a login, so every query ignores the tenant filter.
 /// </summary>
-public class CaptureReader(AppDbContext db, SlipReader reader, IFileStore files, TransLog.Web.Captures.CaptureLive live)
+public class CaptureReader(AppDbContext db, SlipReader reader, IFileStore files, TransLog.Web.Captures.CaptureLive live,
+    TransLog.Web.Captures.CaptureChecks checks)
 {
     /// <summary>Longer than the slowest read (upload plus four calls of up to 90 s each).</summary>
     public static readonly TimeSpan LockTime = TimeSpan.FromMinutes(10);
@@ -122,6 +123,7 @@ public class CaptureReader(AppDbContext db, SlipReader reader, IFileStore files,
             capture.AiLockedUntil = null;
             capture.AiNextTryAt = null;
             await db.SaveChangesAsync(CancellationToken.None);
+            await checks.RunAsync(capture);
             await NotifyAsync(capture, driverUserId, reading: false);
             return ReadOutcome.CouldNotRead;
         }
@@ -130,8 +132,28 @@ public class CaptureReader(AppDbContext db, SlipReader reader, IFileStore files,
         Apply(capture, read, DateTime.UtcNow);
         await KeepRemovedAsync(capture);
         await db.SaveChangesAsync(CancellationToken.None);
+        // Part 5c1: the checks run once the slip is read (not while it still waits for the provider).
+        if (capture.Status != CaptureStatus.Processing)
+            await checks.RunAsync(capture);
         await NotifyAsync(capture, driverUserId, reading: false);
         return read.Outcome;
+    }
+
+    /// <summary>
+    /// Part 5c1: slips from before the checks existed (no <see cref="Capture.ChecksAt"/>) are checked once, a few at a
+    /// time, when the worker has nothing to read. No AI calls. Returns how many were checked.
+    /// </summary>
+    public async Task<int> CheckOldAsync(int max = 20, CancellationToken ct = default)
+    {
+        var ids = await db.Captures.IgnoreQueryFilters()
+            .Where(c => c.ChecksAt == null && c.Status != CaptureStatus.Processing && c.Status != CaptureStatus.Uploading)
+            .OrderBy(c => c.Id).Select(c => c.Id).Take(max).ToListAsync(ct);
+        foreach (var id in ids)
+        {
+            var c = await db.Captures.IgnoreQueryFilters().FirstAsync(x => x.Id == id, ct);
+            await checks.RunAsync(c);
+        }
+        return ids.Count;
     }
 
     /// <summary>
@@ -277,7 +299,7 @@ public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfig
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, config.GetValue("Ai:Worker:StartDelaySeconds", 5))), stop);
-            await Task.WhenAll(Enumerable.Range(0, AtOnce).Select(_ => LoopAsync(every, stop)));
+            await Task.WhenAll(Enumerable.Range(0, AtOnce).Select(n => LoopAsync(every, n == 0, stop)));
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -285,7 +307,8 @@ public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfig
         }
     }
 
-    private async Task LoopAsync(TimeSpan every, CancellationToken stop)
+    /// <summary>One reading loop; the first one also checks old slips (5c1) when there is nothing to read.</summary>
+    private async Task LoopAsync(TimeSpan every, bool checkOld, CancellationToken stop)
     {
         while (!stop.IsCancellationRequested)
         {
@@ -300,6 +323,10 @@ public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfig
                     worked = true;
                     var outcome = await job.ProcessAsync(id, stop);
                     log.LogInformation("AI read capture {CaptureId}: {Outcome}", id, outcome);
+                }
+                else if (checkOld && await job.CheckOldAsync(20, stop) > 0)
+                {
+                    worked = true;
                 }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)

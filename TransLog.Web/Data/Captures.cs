@@ -176,6 +176,58 @@ public class Capture
 
     /// <summary>The status before it was removed; Restore puts it back.</summary>
     public CaptureStatus? StatusBeforeRemove { get; set; }
+
+    // ---- Part 5c1: checks (validation rules) ----
+
+    /// <summary>When the checks last ran (UTC); null = not yet (slips from before 5c are checked once by the worker).</summary>
+    public DateTime? ChecksAt { get; set; }
+
+    /// <summary>What the checks found the last time they ran (replaced every time).</summary>
+    public List<CaptureFlag> Flags { get; set; } = [];
+}
+
+/// <summary>Part 5c1: how serious a check result is. Stored as a number; never reorder.</summary>
+public enum CheckLevel
+{
+    /// <summary>Needs a look (orange): a duplicate, a date after the photo, an unknown registration, a missing value.</summary>
+    Check = 0,
+
+    /// <summary>Good to know (grey): an old slip.</summary>
+    Note = 1,
+}
+
+/// <summary>
+/// Part 5c1: one thing the checks found on a slip ("Possible duplicate of #12"). Worked out from the slip's values, so
+/// the rows of a slip are replaced each time its checks run (the only rows TransLog deletes). The slip is never changed.
+/// </summary>
+public class CaptureFlag
+{
+    public int Id { get; set; }
+
+    public int CompanyId { get; set; }
+
+    public int CaptureId { get; set; }
+
+    public Capture? Capture { get; set; }
+
+    /// <summary>Which rule (see <c>CheckRules</c>): same_photo, same_slip, slip_date, old_slip, registration, required.</summary>
+    [MaxLength(40)]
+    public string Rule { get; set; } = "";
+
+    /// <summary>The field it is about, when there is one.</summary>
+    [MaxLength(40)]
+    public string? FieldKey { get; set; }
+
+    public CheckLevel Level { get; set; }
+
+    [MaxLength(300)]
+    public string Message { get; set; } = "";
+
+    /// <summary>The other slip of the company (duplicates). Set by TransLog itself, so no foreign key.</summary>
+    public int? OtherCaptureId { get; set; }
+
+    /// <summary>UTC.</summary>
+    public DateTime CreatedAt { get; set; }
 }
 
 /// <summary>

@@ -126,7 +126,8 @@ public sealed record CaptureSaveResult(bool Ok, int? CaptureId = null, bool Dupl
 /// Saves uploaded photos: checks the file, writes it and its preview to the file store, and adds the Capture with its image.
 /// The same ClientKey twice returns the first capture, so retries from the phone are safe.
 /// </summary>
-public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureService> log, TransLog.Web.Ai.AiQueue aiQueue, CaptureLive live, IConfiguration config)
+public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureService> log, TransLog.Web.Ai.AiQueue aiQueue, CaptureLive live,
+    IConfiguration config, CaptureChecks checks)
 {
     /// <summary>A driver sends a photo from the camera page. The vehicle is the driver's linked vehicle at that moment (or none).</summary>
     public async Task<CaptureSaveResult> SaveForDriverAsync(int userId, CaptureUpload upload)
@@ -186,6 +187,11 @@ public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureSe
             return CaptureSaveResult.Fail("The photo is too big.");
         var thumb = upload.Thumb is { } t && JpegInfo.Read(t) is not null ? t : null;
 
+        // Part 5c1: the same photo (same bytes) as a slip of the company that is not removed is not read by the AI
+        // (no cost); it waits in "Being checked" with a note, and the office can still choose Read anyway.
+        var sha = Convert.ToHexStringLower(SHA256.HashData(upload.Photo));
+        var samePhoto = await db.CaptureImages.AnyAsync(i => i.Sha256 == sha && i.Capture!.Status != CaptureStatus.Removed);
+
         var now = DateTime.UtcNow;
         // The phone's clock decides when the photo was taken, unless it is clearly wrong.
         var capturedAt = upload.CapturedAtUtc is { } c && c <= now.AddMinutes(10) && c >= now.AddDays(-60) ? c : now;
@@ -208,9 +214,12 @@ public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureSe
             CapturedByUserId = userId,
             CapturedAt = capturedAt,
             ReceivedAt = now,
-            Status = CaptureStatus.Processing,
+            Status = samePhoto ? CaptureStatus.NeedsReview : CaptureStatus.Processing,
+            ErrorMessage = samePhoto ? CaptureChecks.NotReadNote : null,
+            // Part 5c1: a new photo has nothing to check yet (the checks run again after the read).
+            ChecksAt = samePhoto ? null : now,
             // Temporary (5b testing): wait before reading so the live list can be seen. Setting Ai:Worker:ReadDelaySeconds.
-            AiNextTryAt = ReadDelay() is { } wait ? now + wait : null,
+            AiNextTryAt = !samePhoto && ReadDelay() is { } wait ? now + wait : null,
             Images =
             [
                 new CaptureImage
@@ -221,7 +230,7 @@ public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureSe
                     Width = width,
                     Height = height,
                     Bytes = upload.Photo.Length,
-                    Sha256 = Convert.ToHexStringLower(SHA256.HashData(upload.Photo)),
+                    Sha256 = sha,
                     SortOrder = 0,
                     Rotation = upload.Rotation,
                     RotatedBy = upload.Rotation == 0 ? null : upload.Source == ImageSource.Office ? RotatedBy.Office : RotatedBy.Driver,
@@ -252,7 +261,9 @@ public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureSe
             throw;
         }
 
-        if (ReadDelay() is { } delay)
+        if (samePhoto)
+            await checks.RunAsync(capture, others: false); // "Same photo as #12"
+        else if (ReadDelay() is { } delay)
             _ = Task.Delay(delay + TimeSpan.FromSeconds(1)).ContinueWith(_ => aiQueue.Wake(), TaskScheduler.Default);
         else
             aiQueue.Wake(); // Part 5a2b2: start reading at once

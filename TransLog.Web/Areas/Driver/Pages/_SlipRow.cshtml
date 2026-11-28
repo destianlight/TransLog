@@ -31,6 +31,10 @@
             @if (s.Source == ImageSource.Office) { <span> · added by the office</span> }
             else if (!s.HasLocation) { <span> · no location</span> }
         </div>
+        @if (s.HasChecks)
+        {
+            <a class="text-warning-emphasis d-block text-decoration-none" href="/driver/slips/@s.CaptureId" data-flag="check">@Icons.Svg("exclamation-triangle") Please check</a>
+        }
         <partial name="_CaptureProgress" model="new CaptureProgress(s.CaptureId, s.Status, s.Reading)" />
     </div>
 </div>

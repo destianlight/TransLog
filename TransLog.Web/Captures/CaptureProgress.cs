@@ -11,6 +11,9 @@ public enum CaptureShow
 
     /// <summary>Part 5b2: only removed slips (office Captures list).</summary>
     Removed,
+
+    /// <summary>Part 5c1: slips (not removed) where a check found something to look at (office Captures list).</summary>
+    Checks,
 }
 
 /// <summary>
@@ -63,8 +66,12 @@ public sealed record CaptureProgress(int CaptureId, CaptureStatus Status, bool R
         "busy" => CaptureShow.Busy,
         "done" => CaptureShow.Done,
         "removed" => CaptureShow.Removed,
+        "checks" => CaptureShow.Checks,
         _ => CaptureShow.All,
     };
+
+    /// <summary>The chip text.</summary>
+    public static string ShowLabel(CaptureShow show) => show == CaptureShow.Checks ? "With checks" : show.ToString();
 
     /// <summary>
     /// Part 5b: the date that counts is the slip date; a slip not read yet (no slip date) counts by its photo date.
@@ -88,6 +95,7 @@ public sealed record CaptureProgress(int CaptureId, CaptureStatus Status, bool R
         CaptureShow.Busy => query.Where(c => Busy.Contains(c.Status)),
         CaptureShow.Done => query.Where(c => Done.Contains(c.Status)),
         CaptureShow.Removed => query.Where(c => c.Status == CaptureStatus.Removed),
+        CaptureShow.Checks => query.Where(c => c.Status != CaptureStatus.Removed && c.Flags.Any(f => f.Level == CheckLevel.Check)),
         _ => query.Where(c => c.Status != CaptureStatus.Removed), // Part 5b2: All leaves removed slips out
     };
 }

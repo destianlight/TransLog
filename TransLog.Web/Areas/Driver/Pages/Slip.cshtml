@@ -53,6 +53,24 @@
                 </div>
             </div>
 
+            @* Part 5c1: what the checks found. *@
+            if (Model.Flags.Count > 0)
+            {
+                <div class="tl-card p-3 mb-3" data-checks>
+                    <h2 class="h6">Please check</h2>
+                    <div class="small d-flex flex-column gap-1">
+                        @foreach (var f in Model.Flags)
+                        {
+                            @FlagHtml.Line(f)
+                        }
+                    </div>
+                    @if (Model.CanEdit)
+                    {
+                        <p class="small text-body-secondary mt-2 mb-0">Fix a wrong value below and tap Save. A slip sent twice can be removed at the bottom.</p>
+                    }
+                </div>
+            }
+
             if (s.Status is CaptureStatus.Uploading or CaptureStatus.Processing)
             {
                 <div class="tl-card p-3 mb-3 text-body-secondary">Being read. Check back in a moment.</div>

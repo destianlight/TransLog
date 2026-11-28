@@ -28,6 +28,7 @@
                 <li><a href="#settings">Platform settings</a></li>
                 <li><a href="#aitest">AI test</a></li>
                 <li><a href="#aireads">Automatic reading and AI reads</a></li>
+                <li><a href="#checks">Checks after reading</a></li>
                 <li><a href="#later">What comes later</a></li>
             </ol>
         </nav>
@@ -268,9 +269,20 @@ Answer in json exactly in this shape …
         </ul>
         <p>The company sees the type, slip date and a fold-out <em>What the AI read</em> on its <strong>Captures</strong> list; the driver sees the type and slip date on <strong>My slips</strong>. Both lists move by themselves (5b): the photo shows an orange scan line and <em>Reading now…</em> while the AI reads it, the row changes when the read is done, and a bar says <em>1 new slip</em> when one arrives. The date filters use the slip date (the photo date until a slip is read). AI ▾ › <strong>AI reads</strong> shows you the reads across all companies (or one company), 20 per page with Newer and Older: time, type, seconds, cost, prompt versions, any note and both raw answers, plus what is still waiting with its next try, and the count and cost for the last 24 hours and 30 days. Photos are not shown there.</p>
 
-        <h2 id="later" class="h4 mt-5">16. What comes later</h2>
+        <h2 id="checks" class="h4 mt-5">16. Checks after reading</h2>
+        <p>TransLog checks every slip itself (no AI, no cost). The rules are fixed for every company for now, and a rule only runs when the slip's type has the fields it needs. A check never changes or removes a slip: it adds a line on the Captures list (orange = needs a look, grey = good to know) and in a <em>Please check</em> box on the driver's slip page; My slips shows a small warning sign. The <strong>With checks</strong> chip on Captures shows the slips with an orange line.</p>
+        <ul>
+            <li><strong>Same photo:</strong> exactly the same photo file as a slip of the company that is not removed. Caught on arrival and <em>not read</em> (no cost): "Not read: the same photo was sent before" and "Same photo as #12". Owner, Admin and Capturer can still tap <strong>Read anyway</strong>.</li>
+            <li><strong>Same slip photographed again:</strong> after the read, the same type, slip date and amount, and the same reference or slip number: "Possible duplicate of #12". Only the newer slip gets the line; it goes when #12 is removed.</li>
+            <li><strong>Slip date:</strong> later than the photo date (office uploads: the upload date) needs a look; a phone slip dated more than 7 days before its photo is an "Old slip" note. Office uploads of old slips get no note.</li>
+            <li><strong>Registration</strong> (types with a <code>registration</code> field): must be a vehicle's plate or a name used on slips; one letter off says "Did you mean …"; a known vehicle other than the one the slip is linked to is flagged too.</li>
+            <li><strong>Required fields</strong> of the type that were not read.</li>
+        </ul>
+        <p>The checks run again when the driver corrects a value, when a slip is removed or restored, and once for slips from before 5c. <strong>Coming in 5c2:</strong> litres × price = amount, VAT, gross − tare = net, odometer, litres against the tank and the price per litre band.</p>
+
+        <h2 id="later" class="h4 mt-5">17. What comes later</h2>
         <ul class="small">
-            <li><strong>5c:</strong> validation rules (litres × price = total, gross − tare = net, known registrations, duplicates …).</li>
+            <li><strong>5c2:</strong> the number checks (sums, VAT, weights, odometer, tank and price per litre).</li>
             <li><strong>5d:</strong> "Check provider" finds new prices on the provider's own site for you to approve, and "Get rate" fetches the dollar rate.</li>
             <li><strong>Part 7:</strong> the full type editor (choice lists, vehicle and driver pickers), companies' own types, and photo checks such as "Is an open diesel cap visible?".</li>
         </ul>

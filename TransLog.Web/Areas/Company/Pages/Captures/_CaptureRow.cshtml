@@ -47,6 +47,11 @@
         {
             <div class="text-warning-emphasis text-truncate">@Icons.Svg("exclamation-triangle") @r.Note</div>
         }
+        @* Part 5c1: what the checks found. *@
+        @foreach (var f in r.Flags)
+        {
+            @FlagHtml.Line(f)
+        }
         @if (r.Values.Count > 0)
         {
             <details class="mt-1">
@@ -81,6 +86,13 @@
                 }
                 else
                 {
+                    if (r.CanReadAnyway)
+                    {
+                        <form method="post" asp-page="/Captures/Index" asp-page-handler="Read" asp-route-id="@r.CaptureId" class="d-inline">
+                            <input type="hidden" name="back" value="@back" />
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">@Icons.Svg("lightning-charge-fill") Read anyway</button>
+                        </form>
+                    }
                     <form method="post" asp-page="/Captures/Index" asp-page-handler="Remove" asp-route-id="@r.CaptureId" class="d-inline"
                           onsubmit="return confirm('Remove this slip? Use this for a wrong photo or a slip sent twice. You can restore it under Removed.');">
                         <input type="hidden" name="back" value="@back" />

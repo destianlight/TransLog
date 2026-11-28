@@ -245,7 +245,26 @@ public class JpegInfoTests
 /// <summary>The smallest JPEG header the server accepts: start, a JFIF block, a frame header with the size, end.</summary>
 public static class TestJpeg
 {
-    public static byte[] Make(int width, int height) =>
+    /// <summary>
+    /// The smallest JPEG header the server accepts. Part 5c1: each one carries a random comment, so two test photos are
+    /// never the same file (the same photo twice is caught as a duplicate and not read). Use <see cref="Fixed"/> for that.
+    /// </summary>
+    public static byte[] Make(int width, int height)
+    {
+        var comment = Guid.NewGuid().ToByteArray();
+        return
+        [
+            0xFF, 0xD8,
+            0xFF, 0xE0, 0x00, 0x10, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+            0xFF, 0xFE, 0x00, 0x12, .. comment,
+            0xFF, 0xC0, 0x00, 0x11, 0x08, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width,
+            0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+            0xFF, 0xD9,
+        ];
+    }
+
+    /// <summary>Always the same bytes for the same size (the same photo sent twice).</summary>
+    public static byte[] Fixed(int width, int height) =>
     [
         0xFF, 0xD8,
         0xFF, 0xE0, 0x00, 0x10, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,

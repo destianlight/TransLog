@@ -36,6 +36,9 @@ public class SlipModel(AppDbContext db, CaptureActions actions) : PageModel
 
     public List<string> Errors { get; private set; } = [];
 
+    /// <summary>Part 5c1: what the checks found; "#12" links only to slips this driver may open.</summary>
+    public List<FlagView> Flags { get; private set; } = [];
+
     public async Task<IActionResult> OnGetAsync(int id)
     {
         if (!await LoadAsync(id))
@@ -105,6 +108,16 @@ public class SlipModel(AppDbContext db, CaptureActions actions) : PageModel
         EditsLocked = await db.Companies.Where(c => c.Id == slip.CompanyId).Select(c => c.DriverEditsLocked).FirstOrDefaultAsync();
         CanEdit = !EditsLocked && CaptureActions.ValuesEditable(slip);
         CanRemove = CaptureActions.DriverMayRemove(slip.Status);
+
+        var flags = await db.CaptureFlags.AsNoTracking().Where(f => f.CaptureId == id)
+            .OrderBy(f => f.Level).ThenBy(f => f.Id).ToListAsync();
+        var others = flags.Where(f => f.OtherCaptureId != null).Select(f => f.OtherCaptureId!.Value).Distinct().ToList();
+        List<int> myIds = others.Count == 0 ? new() : await db.Captures
+            .Where(c => others.Contains(c.Id) && c.Status != CaptureStatus.Removed && (c.CapturedByUserId == userId || c.Driver!.UserId == userId))
+            .Select(c => c.Id).ToListAsync();
+        Flags = flags.Select(f => new FlagView(f.Level, f.Message, f.OtherCaptureId,
+                f.OtherCaptureId is int o && myIds.Contains(o) ? "/driver/slips/" + o.ToString(System.Globalization.CultureInfo.InvariantCulture) : null))
+            .ToList();
 
         var data = CaptureReader.ReadDataJson(slip.DataJson);
         var edits = await db.CaptureEdits.AsNoTracking().Where(e => e.CaptureId == id).OrderBy(e => e.At).ThenBy(e => e.Id).ToListAsync();

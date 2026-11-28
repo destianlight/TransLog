@@ -11,7 +11,7 @@ namespace TransLog.Web.Captures;
 /// values the AI read. Every change goes to the company activity log; changed values also go to CaptureEdit.
 /// The caller has loaded the capture through the tenant filter and checked who may do it.
 /// </summary>
-public class CaptureActions(AppDbContext db, AuditLogger audit, AiQueue queue, CaptureLive live)
+public class CaptureActions(AppDbContext db, AuditLogger audit, AiQueue queue, CaptureLive live, CaptureChecks checks)
 {
     public const int MaxValue = 500;
 
@@ -32,6 +32,29 @@ public class CaptureActions(AppDbContext db, AuditLogger audit, AiQueue queue, C
         audit.Add("CaptureRemoved", $"#{c.Id}{(byDriver ? " by the driver" : "")}", c.CompanyId);
         await db.SaveChangesAsync();
         await NotifyAsync(c);
+        // Part 5c1: slips that were "duplicate of" this one are checked again (the note goes).
+        await checks.RecheckPointingAtAsync(c.CompanyId, c.Id);
+    }
+
+    /// <summary>
+    /// Part 5c1: a slip that was not read because the same photo was sent before: the office reads it anyway.
+    /// Only while it is being checked and was never read.
+    /// </summary>
+    public static bool MayReadAnyway(Capture c) => c.Status == CaptureStatus.NeedsReview && c.AiReadAt is null && c.ErrorMessage == CaptureChecks.NotReadNote;
+
+    public async Task<bool> ReadAnywayAsync(Capture c)
+    {
+        if (!MayReadAnyway(c))
+            return false;
+        c.Status = CaptureStatus.Processing;
+        c.ErrorMessage = null;
+        c.AiNextTryAt = null;
+        c.AiLockedUntil = null;
+        audit.Add("CaptureReadAnyway", $"#{c.Id}", c.CompanyId);
+        await db.SaveChangesAsync();
+        queue.Wake();
+        await NotifyAsync(c);
+        return true;
     }
 
     public async Task RestoreAsync(Capture c)
@@ -54,6 +77,8 @@ public class CaptureActions(AppDbContext db, AuditLogger audit, AiQueue queue, C
         }
         audit.Add("CaptureRestored", $"#{c.Id}", c.CompanyId);
         await db.SaveChangesAsync();
+        // Part 5c1: it may be a duplicate of a slip sent meanwhile, or newer slips may be duplicates of it.
+        await checks.RunAsync(c);
         if (back == CaptureStatus.Processing)
             queue.Wake();
         await NotifyAsync(c);
@@ -107,6 +132,7 @@ public class CaptureActions(AppDbContext db, AuditLogger audit, AiQueue queue, C
         c.DataJson = System.Text.Json.JsonSerializer.Serialize(data);
         audit.Add("CaptureEdited", $"#{c.Id}: {string.Join(", ", changes.Select(x => x.Field.Label))}{(byDriver ? " by the driver" : "")}", c.CompanyId);
         await db.SaveChangesAsync();
+        await checks.RunAsync(c); // Part 5c1: a corrected value may fix (or cause) a check
         await NotifyAsync(c);
         return (errors, changes.Count);
     }

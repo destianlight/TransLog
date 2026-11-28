@@ -26,6 +26,9 @@ public class SlipsModel(AppDbContext db) : PageModel
         public DateOnly? EventDate { get; init; }
 
         public bool Reading { get; init; }
+
+        /// <summary>Part 5c1: a check found something to look at (a small warning sign on the row).</summary>
+        public bool HasChecks { get; init; }
     }
 
     public const string RowView = "/Areas/Driver/Pages/_SlipRow.cshtml";
@@ -111,6 +114,7 @@ public class SlipsModel(AppDbContext db) : PageModel
                 TypeName = c.CaptureType != null ? c.CaptureType.Name : null,
                 EventDate = c.EventDate,
                 Reading = c.Status == CaptureStatus.Processing && c.AiLockedUntil != null && c.AiLockedUntil > now,
+                HasChecks = c.Flags.Any(f => f.Level == CheckLevel.Check),
             })
             .ToListAsync();
     }

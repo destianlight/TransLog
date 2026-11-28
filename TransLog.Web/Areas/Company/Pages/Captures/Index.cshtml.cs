@@ -46,6 +46,12 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
         public bool CanRemove { get; init; }
 
         public string Back { get; init; } = "";
+
+        /// <summary>Part 5c1: what the checks found (checks first, then notes).</summary>
+        public List<FlagView> Flags { get; init; } = [];
+
+        /// <summary>Part 5c1: not read because the same photo was sent before; Read anyway (Owner, Admin, Capturer).</summary>
+        public bool CanReadAnyway { get; init; }
     }
 
     /// <summary>Part 5b2: Owner, Admin and Capturer may remove and restore slips (not Viewers).</summary>
@@ -70,15 +76,18 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
 
     public int? VehicleId { get; private set; }
 
+    /// <summary>Part 5c1: show only this slip (the "#12" links of the checks); every status, removed too.</summary>
+    public int? SlipId { get; private set; }
+
     public int PageNo { get; private set; } = 1;
 
     public bool HasNext { get; private set; }
 
-    public bool Filtered => Show != CaptureShow.All || From is not null || To is not null || DriverId is not null || VehicleId is not null;
+    public bool Filtered => Show != CaptureShow.All || From is not null || To is not null || DriverId is not null || VehicleId is not null || SlipId is not null;
 
-    public async Task OnGetAsync(string? show, string? from, string? to, int? driverId, int? vehicleId, int p = 1)
+    public async Task OnGetAsync(string? show, string? from, string? to, int? driverId, int? vehicleId, int p = 1, int? slip = null)
     {
-        ReadFilters(show, from, to, driverId, vehicleId, p);
+        ReadFilters(show, from, to, driverId, vehicleId, p, slip);
         var query = ApplyFilters(db.Captures.AsNoTracking());
 
         // Newest photo first, so an old slip sent today is still on top.
@@ -94,8 +103,9 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
         await LoadChoicesAsync();
     }
 
-    private void ReadFilters(string? show, string? from, string? to, int? driverId, int? vehicleId, int p)
+    private void ReadFilters(string? show, string? from, string? to, int? driverId, int? vehicleId, int p, int? slip = null)
     {
+        SlipId = slip is > 0 ? slip : null;
         Show = CaptureProgress.ParseShow(show);
         From = AppCulture.ParseDay(from);
         To = AppCulture.ParseDay(to);
@@ -108,6 +118,8 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
 
     private IQueryable<Capture> ApplyFilters(IQueryable<Capture> captures)
     {
+        if (SlipId is int only)
+            return captures.Where(c => c.Id == only);
         var query = CaptureProgress.Filter(captures, Show);
         // Part 5b: From and To are slip dates (photo date while a slip has none yet).
         if (From is DateOnly f)
@@ -142,9 +154,9 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
     /// The page's filters come along (for Back); with <paramref name="match"/> (5b2, a new slip to put on top) the row is
     /// only found when it fits those filters.
     /// </summary>
-    public async Task<IActionResult> OnGetRowAsync(int id, bool match, string? show, string? from, string? to, int? driverId, int? vehicleId, int p = 1)
+    public async Task<IActionResult> OnGetRowAsync(int id, bool match, string? show, string? from, string? to, int? driverId, int? vehicleId, int p = 1, int? slip = null)
     {
-        ReadFilters(show, from, to, driverId, vehicleId, p);
+        ReadFilters(show, from, to, driverId, vehicleId, p, slip);
         var query = match ? ApplyFilters(db.Captures.AsNoTracking()) : db.Captures.AsNoTracking();
         var rows = await RowsAsync(query.Where(c => c.Id == id));
         return rows.Count == 0 ? NotFound() : Partial(RowView, rows[0]);
@@ -164,6 +176,15 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
         if (!CanRemove || await db.Captures.FirstOrDefaultAsync(c => c.Id == id) is not { } capture)
             return NotFound();
         await actions.RestoreAsync(capture);
+        return BackTo(back);
+    }
+
+    /// <summary>Part 5c1: read a slip that was skipped because the same photo was sent before.</summary>
+    public async Task<IActionResult> OnPostReadAsync(int id, string? back)
+    {
+        if (!CanRemove || await db.Captures.FirstOrDefaultAsync(c => c.Id == id) is not { } capture)
+            return NotFound();
+        await actions.ReadAnywayAsync(capture);
         return BackTo(back);
     }
 
@@ -196,8 +217,19 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
                 Reading = c.Status == CaptureStatus.Processing && c.AiLockedUntil != null && c.AiLockedUntil > now,
                 c.RemovedAt,
                 c.RemovedByUserId,
+                NotRead = c.Status == CaptureStatus.NeedsReview && c.AiReadAt == null && c.ErrorMessage == CaptureChecks.NotReadNote,
             })
             .ToListAsync();
+
+        // Part 5c1: the checks' results; "#12" links to that one slip on this list.
+        var captureIds = rows.Select(r => r.Id).ToList();
+        var flags = (await db.CaptureFlags.AsNoTracking()
+                .Where(f => captureIds.Contains(f.CaptureId))
+                .OrderBy(f => f.Level).ThenBy(f => f.Id)
+                .Select(f => new { f.CaptureId, f.Level, f.Message, f.OtherCaptureId })
+                .ToListAsync())
+            .ToLookup(f => f.CaptureId, f => new FlagView(f.Level, f.Message, f.OtherCaptureId,
+                f.OtherCaptureId is int o ? "/company/captures?slip=" + o.ToString(CultureInfo.InvariantCulture) : null));
 
         // Users have no tenant filter, so only names of this company's users are looked up.
         var companyId = User.GetCompanyId();
@@ -218,6 +250,8 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
             RemovedBy = r.RemovedByUserId is int by && names.TryGetValue(by, out var rn) ? rn : null,
             CanRemove = CanRemove,
             Back = Back,
+            Flags = flags[r.Id].ToList(),
+            CanReadAnyway = CanRemove && r.NotRead,
         }).ToList();
     }
 
@@ -238,6 +272,8 @@ public class IndexModel(AppDbContext db, CaptureActions actions) : PageModel
             values["vehicleId"] = v.ToString(CultureInfo.InvariantCulture);
         if (page is > 1)
             values["p"] = page.Value.ToString(CultureInfo.InvariantCulture);
+        if (SlipId is int only && show is null) // a chip shows the whole list again
+            values["slip"] = only.ToString(CultureInfo.InvariantCulture);
         return values;
     }
 

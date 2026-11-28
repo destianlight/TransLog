@@ -33,6 +33,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
 
     public DbSet<CaptureEdit> CaptureEdits => Set<CaptureEdit>();
 
+    public DbSet<CaptureFlag> CaptureFlags => Set<CaptureFlag>();
+
     public DbSet<CaptureType> CaptureTypes => Set<CaptureType>();
 
     public DbSet<CaptureTypeCompany> CaptureTypeCompanies => Set<CaptureTypeCompany>();
@@ -184,6 +186,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
             e.HasIndex(x => new { x.CompanyId, x.CaptureId });
         });
 
+        // Part 5c1: what the checks found, replaced each time a slip's checks run.
+        b.Entity<CaptureFlag>(e =>
+        {
+            e.HasOne(x => x.Capture)
+                .WithMany(c => c.Flags)
+                .HasForeignKey(x => new { x.CompanyId, x.CaptureId })
+                .HasPrincipalKey(c => new { c.CompanyId, c.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.CompanyId, x.CaptureId });
+            e.HasIndex(x => new { x.CompanyId, x.OtherCaptureId });
+        });
+
         // ---- AI prompts and capture types (Part 5a1) ----
         // Platform tables managed by SysAdmins: no tenant filter. Only one Global entry per key (the database checks it too).
         b.Entity<CaptureType>(e =>
@@ -247,6 +261,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
         b.Entity<Capture>().HasQueryFilter(c => c.CompanyId == CurrentCompanyId);
         b.Entity<CaptureImage>().HasQueryFilter(i => i.CompanyId == CurrentCompanyId);
         b.Entity<CaptureEdit>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
+        b.Entity<CaptureFlag>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
     }
 }
 

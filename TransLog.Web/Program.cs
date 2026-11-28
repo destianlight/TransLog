@@ -148,6 +148,8 @@ builder.Services.AddSignalR();
 builder.Services.AddSingleton<CaptureLive>();
 // Part 5b2: remove, restore and correct values.
 builder.Services.AddScoped<CaptureActions>();
+// Part 5c1: checks (duplicates, slip date, registration, required fields) stored as CaptureFlag rows.
+builder.Services.AddScoped<CaptureChecks>();
 
 builder.Services.Configure<RequestLocalizationOptions>(o =>
 {
