@@ -291,6 +291,14 @@ public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfig
 {
     public const int AtOnce = 2;
 
+    /// <summary>5c2 fix 1: old slips are checked this many at a time, with this pause between batches.</summary>
+    public const int OldChecksBatch = 20;
+
+    public static readonly TimeSpan OldChecksPause = TimeSpan.FromSeconds(2);
+
+    /// <summary>5c2 fix 1: after a look that finds no unchecked slips, the next look waits this long.</summary>
+    public static readonly TimeSpan OldChecksIdle = TimeSpan.FromMinutes(10);
+
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         if (!config.GetValue("Ai:Worker:Enabled", true))
@@ -310,6 +318,10 @@ public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfig
     /// <summary>One reading loop; the first one also checks old slips (5c1) when there is nothing to read.</summary>
     private async Task LoopAsync(TimeSpan every, bool checkOld, CancellationToken stop)
     {
+        // 5c2 fix 1: looking for unchecked slips scans the whole Capture table (no index on ChecksAt), so after a look
+        // that finds none (or fails) the next look waits OldChecksIdle. New slips are checked when they are read, and
+        // new rules come with a deploy, which restarts the app and so starts looking at once.
+        var nextOldLook = DateTime.MinValue;
         while (!stop.IsCancellationRequested)
         {
             var signal = queue.Signal;
@@ -324,9 +336,16 @@ public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfig
                     var outcome = await job.ProcessAsync(id, stop);
                     log.LogInformation("AI read capture {CaptureId}: {Outcome}", id, outcome);
                 }
-                else if (checkOld && await job.CheckOldAsync(20, stop) > 0)
+                else if (checkOld && DateTime.UtcNow >= nextOldLook)
                 {
-                    worked = true;
+                    nextOldLook = DateTime.UtcNow + OldChecksIdle;
+                    if (await job.CheckOldAsync(OldChecksBatch, stop) > 0)
+                    {
+                        // More may wait: carry on after a short pause, so a recheck of every slip stays gentle on the database.
+                        nextOldLook = DateTime.MinValue;
+                        worked = true;
+                        await Task.Delay(OldChecksPause, stop);
+                    }
                 }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)
