@@ -96,7 +96,7 @@ public class Part5b2Tests(TestApp app) : IClassFixture<TestApp>
         Assert.Contains("30.5", await HtmlAsync(owner, "/company/captures"));
         var other = await _s.LoginAsync("0829990002", "driver1");
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/driver/slips/{id}")).StatusCode);
-        Assert.True(await Part5bFlow.InDbAsync(app, db => db.AuditLogs.AnyAsync(a => a.Action == "CaptureEdited" && a.Details!.Contains("#" + id + ":"))));
+        Assert.True(await Part5bFlow.InDbAsync(app, db => db.AuditLogs.IgnoreQueryFilters().AnyAsync(a => a.Action == "CaptureEdited" && a.Details!.Contains("#" + id + ":"))));
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public class Part5b2Tests(TestApp app) : IClassFixture<TestApp>
         Assert.Null(c.RemovedAt);
         Assert.Null(c.StatusBeforeRemove);
 
-        var logs = await Part5bFlow.InDbAsync(app, db => db.AuditLogs.Where(a => a.Details!.StartsWith("#" + id)).Select(a => a.Action + " " + a.Details).ToListAsync());
+        var logs = await Part5bFlow.InDbAsync(app, db => db.AuditLogs.IgnoreQueryFilters().Where(a => a.Details!.StartsWith("#" + id)).Select(a => a.Action + " " + a.Details).ToListAsync());
         Assert.Contains($"CaptureRemoved #{id} by the driver", logs);
         Assert.Contains($"CaptureRestored #{id}", logs);
     }
