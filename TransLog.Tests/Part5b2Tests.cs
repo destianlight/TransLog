@@ -227,8 +227,9 @@ public class Part5b2Tests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync($"/driver/slips?handler=Row&id={id}&match=true&show=done")).StatusCode);
 
         // The row keeps the page's filters for Remove.
-        var row = await HtmlAsync(owner, $"/company/captures?handler=Row&id={id}&show=busy");
-        Assert.Contains("value=\"?show=busy\"", row);
+        // 6b fix 2: Busy is the default, so it is not written; another chip is.
+        var row = await HtmlAsync(owner, $"/company/captures?handler=Row&id={id}&show=all");
+        Assert.Contains("value=\"?show=all\"", row);
 
         // Removed: only on the Removed chip; the plain refresh still finds it (the list then drops it).
         await Scenario.PostToAsync(owner, "/company/captures", $"/company/captures?handler=Remove&id={id}", new());
