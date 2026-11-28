@@ -491,6 +491,9 @@ namespace TransLog.Web.Data.Migrations
                     b.Property<int>("CapturedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("ChecksAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid>("ClientKey")
                         .HasColumnType("uniqueidentifier");
 
@@ -631,6 +634,52 @@ namespace TransLog.Web.Data.Migrations
                     b.HasIndex("CompanyId", "CaptureId");
 
                     b.ToTable("CaptureEdits");
+                });
+
+            modelBuilder.Entity("TransLog.Web.Data.CaptureFlag", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CaptureId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("FieldKey")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int?>("OtherCaptureId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Rule")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "CaptureId");
+
+                    b.HasIndex("CompanyId", "OtherCaptureId");
+
+                    b.ToTable("CaptureFlags");
                 });
 
             modelBuilder.Entity("TransLog.Web.Data.CaptureImage", b =>
@@ -1301,6 +1350,18 @@ namespace TransLog.Web.Data.Migrations
                     b.Navigation("Capture");
                 });
 
+            modelBuilder.Entity("TransLog.Web.Data.CaptureFlag", b =>
+                {
+                    b.HasOne("TransLog.Web.Data.Capture", "Capture")
+                        .WithMany("Flags")
+                        .HasForeignKey("CompanyId", "CaptureId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Capture");
+                });
+
             modelBuilder.Entity("TransLog.Web.Data.CaptureImage", b =>
                 {
                     b.HasOne("TransLog.Web.Data.Capture", "Capture")
@@ -1436,6 +1497,8 @@ namespace TransLog.Web.Data.Migrations
 
             modelBuilder.Entity("TransLog.Web.Data.Capture", b =>
                 {
+                    b.Navigation("Flags");
+
                     b.Navigation("Images");
                 });
 
