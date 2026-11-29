@@ -116,8 +116,8 @@ public class Part8bTests(TestApp app) : IClassFixture<TestApp>
         Assert.Matches("(?s)data-group=\"Petrol\".*?data-amount>R1 100.00<", page);
         Assert.Matches("(?s)data-group=\"AdBlue\".*?data-amount>R300.00<", page);
         Assert.Matches("(?s)data-group=\"Oil\".*?data-amount>R450.00<", page);
-        Assert.Matches("(?s)data-group=\"No category\".*?data-amount>R2 000.00<", page);
-        var order = new[] { "Diesel", "No category", "Petrol", "Oil", "AdBlue" }.Select(n => SpendFlow.At(page, $"data-group=\"{n}\"")).ToArray();
+        Assert.Matches("(?s)data-group=\"Fuel\".*?data-amount>R2 000.00<", page);
+        var order = new[] { "Diesel", "Fuel", "Petrol", "Oil", "AdBlue" }.Select(n => SpendFlow.At(page, $"data-group=\"{n}\"")).ToArray();
         Assert.All(order, i => Assert.True(i > 0));
         Assert.Equal(order.OrderBy(i => i).ToArray(), order);
         Assert.Contains("data-nocategory", page);
@@ -163,7 +163,7 @@ public class Part8bTests(TestApp app) : IClassFixture<TestApp>
         Assert.Contains($",,,#{s3},Approved,Petrol,BP,50,1100.00,22.00", csv);
         Assert.Contains($"#{s4},Approved,AdBlue,,20,300.00,15.00", csv);
         Assert.Contains($"#{s5},Approved,Oil,,,450.00,", csv);
-        Assert.Contains($"#{s6},Approved,No category,,100,2000.00,20.00", csv);
+        Assert.Contains($"#{s6},Approved,Fuel,,100,2000.00,20.00", csv);
         Assert.DoesNotContain($"#{rejected},", csv);
         Assert.DoesNotContain("ZZZ811GP", csv);
         var weekCsv = await SpendFlow.CsvAsync(owner,

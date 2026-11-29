@@ -58,6 +58,49 @@ public static class SpendCalc
         return c.Length == 0 ? NoCategory : c;
     }
 
+    /// <summary>The words of a fuel type (as printed or read) turned into one of the four fuel categories, or null.</summary>
+    public static string? FuelWord(string? text)
+    {
+        var t = (text ?? "").ToLowerInvariant();
+        if (t.Contains("adblue") || t.Contains("ad blue") || t.Contains("urea"))
+            return "AdBlue";
+        if (t.Contains("diesel") || t.Contains("d50") || t.Contains("50ppm") || t.Contains("10ppm") || t.Contains("ppm"))
+            return "Diesel";
+        if (t.Contains("petrol") || t.Contains("unleaded") || t.Contains("ulp") || t.Contains("lrp") || t.Contains("octane"))
+            return "Petrol";
+        if (t.Contains("oil") || t.Contains("lube"))
+            return "Oil";
+        return null;
+    }
+
+    /// <summary>
+    /// The category of a fuel slip. The saved category when there is one; else the fuel type the AI read from the slip (older slips
+    /// were read before categories existed); else the truck's fuel; else plain "Fuel". So fuel never ends up as "No category".
+    /// </summary>
+    public static string FuelCategoryOf(string? category, string? dataJson, string? vehicleFuel)
+    {
+        var c = (category ?? "").Trim();
+        if (c.Length > 0)
+            return c;
+        string? fromSlip = null;
+        if (!string.IsNullOrWhiteSpace(dataJson))
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(dataJson);
+                if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("fuel_type", out var ft) && ft.ValueKind == System.Text.Json.JsonValueKind.String)
+                    fromSlip = ft.GetString();
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // Not json: treat as no fuel type.
+            }
+        }
+
+        return FuelWord(fromSlip) ?? FuelWord(vehicleFuel) ?? "Fuel";
+    }
+
     public static SpendTotals Total(IEnumerable<SpendLine> lines)
     {
         int slips = 0, checking = 0, noAmount = 0;
@@ -200,6 +243,8 @@ public sealed class SpendReports(AppDbContext db)
         public string? Category { get; set; }
         public string? Vendor { get; set; }
         public string? TypeKey { get; set; }
+        public string? DataJson { get; set; }
+        public string? VehicleFuel { get; set; }
         public CaptureStatus Status { get; set; }
     }
 
@@ -239,13 +284,15 @@ public sealed class SpendReports(AppDbContext db)
             Category = c.Category,
             Vendor = c.Vendor,
             TypeKey = c.CaptureType != null ? c.CaptureType.Key : null,
+            DataJson = c.DataJson,
+            VehicleFuel = c.Vehicle != null ? c.Vehicle.FuelType : null,
             Status = c.Status,
         }).ToListAsync();
 
         var lines = raw
             .Select(r => new SpendLine(r.Id, r.VehicleId, r.Plate ?? "", r.DriverId, r.Driver,
                 r.EventDate ?? DateOnly.FromDateTime(AppCulture.ToSast(r.CapturedAt)), r.CapturedAt,
-                SpendCalc.CategoryOf(r.Category), Clean(r.Vendor), r.TypeKey == FuelKey ? r.Quantity : null, r.Amount,
+                r.TypeKey == FuelKey ? SpendCalc.FuelCategoryOf(r.Category, r.DataJson, r.VehicleFuel) : SpendCalc.CategoryOf(r.Category), Clean(r.Vendor), r.TypeKey == FuelKey ? r.Quantity : null, r.Amount,
                 r.Status == CaptureStatus.NeedsReview, r.TypeKey == FuelKey))
             .OrderBy(l => l.Day).ThenBy(l => l.Photo).ThenBy(l => l.CaptureId)
             .ToList();

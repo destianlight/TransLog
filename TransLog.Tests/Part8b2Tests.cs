@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using TransLog.Web.Data;
 using TransLog.Web.Reporting;
 
@@ -112,6 +113,44 @@ public class Part8b2Tests(TestApp app) : IClassFixture<TestApp>
         Assert.Contains("href=\"/driver/expenses\"", home);
         var office = await owner.GetAsync("/driver/expenses");
         Assert.Equal(HttpStatusCode.NotFound, office.StatusCode);
+    }
+
+    [Fact]
+    public void Fuel_slips_without_a_category_take_the_fuel_type_then_the_truck_then_plain_fuel()
+    {
+        Assert.Equal("Oil", SpendCalc.FuelCategoryOf("Oil", "{\"fuel_type\":\"Diesel\"}", "Petrol"));
+        Assert.Equal("Diesel", SpendCalc.FuelCategoryOf(null, "{\"fuel_type\":\"Diesel 50ppm\"}", "Petrol"));
+        Assert.Equal("Petrol", SpendCalc.FuelCategoryOf(" ", "{\"fuel_type\":\"ULP 95\"}", null));
+        Assert.Equal("AdBlue", SpendCalc.FuelCategoryOf(null, "{\"fuel_type\":\"AdBlue\"}", "Diesel"));
+        Assert.Equal("Diesel", SpendCalc.FuelCategoryOf(null, "{\"litres\":\"40\"}", "Diesel"));
+        Assert.Equal("Diesel", SpendCalc.FuelCategoryOf(null, "not json", "Diesel"));
+        Assert.Equal("Fuel", SpendCalc.FuelCategoryOf(null, null, "Other"));
+        Assert.Equal("Fuel", SpendCalc.FuelCategoryOf(null, "{\"fuel_type\":\"mystery\"}", null));
+    }
+
+    [Fact]
+    public async Task Old_fuel_slips_with_no_saved_category_show_under_their_fuel_type_on_the_pie_and_table()
+    {
+        const string company = "Spend Old Fuel Co";
+        var owner = await _s.CompanyWithOwnerAsync(company, "owner@spend-old8b2.test");
+        var companyId = await ChecksFlow.CompanyIdAsync(app, company);
+        var ownerId = await FuelFlow.UserIdAsync(app, "owner@spend-old8b2.test");
+        var truck = await FuelFlow.AddVehicleAsync(app, companyId, "PPP855NW");
+        var id = await SpendFlow.AddAsync(app, companyId, "fuel", truck, null, ownerId, 3, null, 1000, 50, "Engen");
+        await Part5bFlow.InDbAsync(app, async db =>
+        {
+            var c = await db.Captures.IgnoreQueryFilters().SingleAsync(x => x.Id == id);
+            c.DataJson = "{\"fuel_type\":\"Diesel 50ppm\"}";
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var page = await FuelFlow.HtmlAsync(owner, "/company/reports/expenses");
+        Assert.Contains("\"name\":\"Diesel\"", page);
+        Assert.Matches("(?s)data-group=\"Diesel\".*?data-amount>R1 000.00<", page);
+        Assert.DoesNotContain("data-group=\"No category\"", page);
+        var fuelPage = await FuelFlow.HtmlAsync(owner, "/company/reports/fuel-spending");
+        Assert.Matches("(?s)data-group=\"Diesel\".*?data-amount>R1 000.00<", fuelPage);
     }
 
     [Fact]
