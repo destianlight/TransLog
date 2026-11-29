@@ -625,6 +625,8 @@ namespace TransLog.Web.Data.Migrations
 
                     b.HasIndex("CompanyId", "VehicleId", "CapturedAt");
 
+                    b.HasIndex("CompanyId", "VehicleId", "EventDate");
+
                     b.ToTable("Captures");
                 });
 
