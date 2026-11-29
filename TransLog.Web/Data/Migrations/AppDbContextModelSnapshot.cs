@@ -1312,6 +1312,12 @@ namespace TransLog.Web.Data.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<int?>("DriverAnswer")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("DriverAnsweredAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("DurationSeconds")
                         .HasColumnType("int");
 
@@ -1327,6 +1333,9 @@ namespace TransLog.Web.Data.Migrations
                         .HasColumnType("int");
 
                     b.Property<int>("NoteId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RetakeOfId")
                         .HasColumnType("int");
 
                     b.Property<string>("Sha256")
@@ -1358,6 +1367,10 @@ namespace TransLog.Web.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AiReadAt");
+
+                    b.HasIndex("RetakeOfId")
+                        .IsUnique()
+                        .HasFilter("[RetakeOfId] IS NOT NULL");
 
                     b.HasIndex("AiResult", "AiNextTryAt");
 
