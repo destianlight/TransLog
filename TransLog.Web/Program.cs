@@ -163,6 +163,7 @@ builder.Services.AddScoped<CaptureChecks>();
 builder.Services.AddScoped<PhotoChecks>(); // Part 7a
 builder.Services.AddScoped<CategorySuggestions>(); // Part 7a
 builder.Services.AddScoped<TransLog.Web.Reporting.FuelReports>(); // Part 8a
+builder.Services.AddScoped<TransLog.Web.Reporting.SpendReports>(); // Part 8b
 // Part 5d1: USD/ZAR from Frankfurter, else the ECB daily file (Platform settings "Get rate" and the daily update).
 builder.Services.AddHttpClient(TransLog.Web.Ai.HttpRateFetcher.HttpName, c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<TransLog.Web.Ai.IRateFetcher, TransLog.Web.Ai.HttpRateFetcher>();
