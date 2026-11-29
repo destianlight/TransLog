@@ -1,0 +1,16 @@
+// Part 9b: a note page whose photos are still being checked by the AI loads again by itself when a check finishes
+// (live message "notecheck" {id} from /hubs/captures). Only on pages with data-note-live (photos still waiting).
+(function () {
+    'use strict';
+    var box = document.querySelector('[data-note-live]');
+    if (!box || !window.signalR) return;
+    var id = parseInt(box.getAttribute('data-note-live'), 10), timer = null;
+    var c = new signalR.HubConnectionBuilder().withUrl('/hubs/captures').withAutomaticReconnect().build();
+    c.on('notecheck', function (m) {
+        if (!m || m.id !== id) return;
+        clearTimeout(timer);
+        // Several photos often finish within a second or two: load once.
+        timer = setTimeout(function () { location.reload(); }, 1500);
+    });
+    c.start().catch(function () { });
+})();

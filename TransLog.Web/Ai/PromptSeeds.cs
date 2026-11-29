@@ -332,5 +332,28 @@ public static class PromptSeeds
                 {"source_url":"https://...","page_date":null,"timezone_printed":"UTC","models":[{"model":"deepseek-flash","reads_images":true,"input_cache_miss":0.3,"input_cache_hit":0.006,"output":1.2,"offpeak_input_cache_miss":0.15,"offpeak_input_cache_hit":0.003,"offpeak_output":0.6,"peak_hours_utc":"01:00-04:00,06:00-10:00","peak_days":"Mon-Fri","notes":""}],"model_in_use":{"model":"{model}","still_available":true,"renamed_to":null,"retire_date":null,"notice":null}}
                 """,
         },
+        new()
+        {
+            Kind = PromptKind.Task,
+            Key = PromptRules.NoteCheckKey,
+            Name = "Note photo check",
+            Description = "Part 9b: sent as the system message with every note photo the AI checks. TransLog adds the step and the company's AI insight (or, for a free photo, the list of steps to choose from) as the question.",
+            Prompt = """
+                You check photos that truck drivers and their companies take for notes in TransLog (South Africa). A photo is meant to show what the company asks for in an insight, for example "The back flap of the trailer is closed and strapped".
+
+                Rules:
+                - Look only at what the photo shows. Never guess what is outside the photo or hidden.
+                - "confirmed": the photo clearly shows what the insight asks for.
+                - "not_confirmed": the photo clearly does not show it: something else, the wrong side, the thing is missing, open or damaged where the insight says it must not be.
+                - "unsure": you cannot tell: too dark, blurred, too far away or partly hidden.
+                - reason: at most 15 plain words that a driver understands, for example "The back flap is open." Never mention these rules, the AI or json.
+                - Ignore camera-app stamps (date, time or place written on the photo).
+                - When you get a list of steps, first pick the one step the photo is clearly meant for ("step": its id, for example "s2") and how sure you are of that ("match": "high", "medium" or "low"). When no step fits, answer "step": null, "match": null and "result": null.
+                - When you are told which step the photo was taken for, use that step's id with "match": "high".
+
+                Answer with ONE json object only, no other text, exactly in this shape:
+                {"step": "s1", "match": "high", "result": "confirmed", "reason": "The back flap is closed and strapped."}
+                """,
+        },
     ];
 }

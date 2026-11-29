@@ -40,6 +40,10 @@
             {
                 <span class="badge text-bg-secondary">Removed</span>
             }
+            @if (r.AiRemarks > 0)
+            {
+                <span class="badge text-bg-warning" data-ai-remarks="@r.AiRemarks">@Icons.Svg("exclamation-triangle") @(r.AiRemarks == 1 ? "1 AI remark" : r.AiRemarks + " AI remarks")</span>
+            }
             <span class="small text-body-secondary ms-auto">@when</span>
         </span>
         @if (r.Preview is not null)

@@ -315,6 +315,7 @@ public class CaptureReader(AppDbContext db, SlipReader reader, IFileStore files,
 
 /// <summary>
 /// Part 5a2b2: reads waiting slips in the background, inside the web app (no separate service). Two slips at a time.
+/// Part 9b: when no slip waits, the same loops check waiting note photos.
 /// Looks at startup, whenever an upload wakes it, and every 30 s. Settings: <c>Ai:Worker:Enabled</c> (default true),
 /// <c>Ai:Worker:EverySeconds</c> (default 30), <c>Ai:Worker:StartDelaySeconds</c> (default 45: keeps the worker away from the first page loads after a cold start).
 /// </summary>
@@ -373,6 +374,14 @@ public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfig
                     worked = true;
                     var outcome = await job.ProcessAsync(id, stop);
                     log.LogInformation("AI read capture {CaptureId}: {Outcome}", id, outcome);
+                }
+                else if (await scope.ServiceProvider.GetRequiredService<TransLog.Web.Notes.NotePhotoReader>().ClaimAsync(stop) is int photoId)
+                {
+                    // Part 9b: note photos are checked when no slip is waiting.
+                    worked = true;
+                    var notes = scope.ServiceProvider.GetRequiredService<TransLog.Web.Notes.NotePhotoReader>();
+                    var result = await notes.ProcessAsync(photoId, stop);
+                    log.LogInformation("AI checked note photo {PhotoId}: {Result}", photoId, result);
                 }
                 else if (checkOld && DateTime.UtcNow >= nextOldLook)
                 {

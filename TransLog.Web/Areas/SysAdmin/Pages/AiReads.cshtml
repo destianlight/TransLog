@@ -115,5 +115,39 @@
                 }
             </nav>
         }
+
+        <h2 class="h6 mt-5" id="notechecks">Note photos (Part 9b)</h2>
+        <p class="small text-body-secondary mb-2" data-note-checks-tiles>@("Waiting: " + Model.NotesWaiting + " · last 30 days: " + Model.NotesLast30Days.Count + " checked, " + AiPricing.Rand(Model.NotesLast30Days.Zar) + " · the newest 20 below.")</p>
+        @if (Model.NoteChecks.Count == 0)
+        {
+            <div class="tl-card p-3 text-body-secondary">No note photo checked yet.</div>
+        }
+        <div class="d-flex flex-column gap-2">
+            @foreach (var c in Model.NoteChecks)
+            {
+                <details class="tl-card p-2" data-note-photo-check="@c.PhotoId">
+                    <summary class="small">
+                        <span class="fw-semibold">@AiReadsModel.When(c.ReadAt)</span> ·
+                        @c.Company · @("note #" + c.NoteId + ", photo #" + c.PhotoId) ·
+                        <strong>@(c.Result is NoteCheckResult r ? (r == NoteCheckResult.NoMatch ? "No step matched" : TransLog.Web.Notes.NoteCheckRules.Label(r)) : "")</strong>
+                        @(c.Step is null ? "" : " · " + c.Step) ·
+                        @AiReadsModel.Seconds(c.Milliseconds) ·
+                        @(c.CostZar is decimal z ? AiPricing.Rand(z) : "no cost")
+                        @if (c.Reason is not null)
+                        {
+                            <div class="text-body-secondary">@c.Reason</div>
+                        }
+                    </summary>
+                    <div class="small mt-2">
+                        <div>@c.Model · @((c.Input ?? 0) + " in (" + (c.Cached ?? 0) + " cached) · " + (c.Output ?? 0) + " out" + (c.Peak == true ? " · peak" : c.Peak == false ? " · off-peak" : "")) · @("note_check v" + c.PromptVersion)</div>
+                        @if (!string.IsNullOrEmpty(c.Json))
+                        {
+                            <div class="mt-2 fw-semibold">Answer</div>
+                            <pre class="tl-scroll-box bg-body-tertiary p-2 rounded small mb-0">@c.Json</pre>
+                        }
+                    </div>
+                </details>
+            }
+        </div>
     </div>
 </section>

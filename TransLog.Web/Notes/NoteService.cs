@@ -122,17 +122,17 @@ public sealed record NoteSaveResult(bool Ok, int? NoteId = null, bool Duplicate 
 
 /// <summary>A note in a list (office Notes, My notes, the notes box on a vehicle, driver or slip page).</summary>
 public sealed record NoteRow(int Id, DateTime CreatedAt, string? Category, string? Preview, string? Vehicle, string? Driver,
-    int? CaptureId, string By, bool Viewed, bool Removed, bool HasLocation, List<int> PhotoIds);
+    int? CaptureId, string By, bool Viewed, bool Removed, bool HasLocation, List<int> PhotoIds, int AiRemarks = 0);
 
-/// <summary>A photo on the note page.</summary>
-public sealed record NotePhotoView(int Id, string? StepName, bool HasThumb);
+/// <summary>A photo on the note page. Part 9b: the AI check (null = nothing checked) and, for a free photo, the step it looks like.</summary>
+public sealed record NotePhotoView(int Id, string? StepName, bool HasThumb, NoteCheckResult? Result = null, string? Reason = null, string? LooksLike = null);
 
 /// <summary>
 /// Part 9a: saves notes and answers who may see them. A note is never refused for missing information: a category,
 /// vehicle, driver or slip that does not fit is simply left off, and photos that cannot be used are skipped. Only an
 /// empty note (no text, no photo) is refused.
 /// </summary>
-public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, CaptureLive live, ILogger<NoteService> log)
+public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, CaptureLive live, TransLog.Web.Ai.AiQueue aiQueue, ILogger<NoteService> log)
 {
     /// <summary>The notes this user may see: a driver only his own; office users every note of the company (tenant filter).</summary>
     public IQueryable<Note> Visible(ClaimsPrincipal user)
@@ -258,6 +258,28 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             });
         }
 
+        // Part 9b: drivers' photos wait for the AI check when there is something to check them against: a plan photo
+        // whose step has an insight, or a free photo when some step has one. Office notes are not checked.
+        if (byDriver && note.Attachments.Count > 0)
+        {
+            var active = await db.NoteCategories.AsNoTracking().Include(x => x.Steps).Where(x => x.IsActive).ToListAsync();
+            var freeSteps = NoteCheckRules.Candidates(category, active, usedSteps);
+            foreach (var a in note.Attachments)
+            {
+                var step = a.StepId is int sid ? category!.Steps.First(x => x.Id == sid) : null;
+                if (step is not null && !string.IsNullOrWhiteSpace(step.Insight))
+                {
+                    a.AiResult = NoteCheckResult.Waiting;
+                    a.AiStepId = step.Id;
+                    a.AiStepName = step.Name;
+                    a.AiCategoryId = category!.Id;
+                    a.AiInsight = step.Insight;
+                }
+                else if (step is null && freeSteps.Count > 0)
+                    a.AiResult = NoteCheckResult.Waiting;
+            }
+        }
+
         // Plan photos first in the plan's order, then the extras in the order they were taken.
         var order = category?.Steps.OrderBy(s => s.SortOrder).ThenBy(s => s.Id).Select(s => s.Id).ToList() ?? new List<int>();
         var sorted = note.Attachments
@@ -290,6 +312,8 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
         }
 
         await live.NoteAsync(companyId, note.Id, userId);
+        if (note.Attachments.Any(a => a.AiResult == NoteCheckResult.Waiting))
+            aiQueue.Wake();
         return new NoteSaveResult(true, note.Id, Skipped: skipped);
     }
 
@@ -314,9 +338,10 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             Removed = n.RemovedAt != null,
             HasLocation = n.Latitude != null,
             PhotoIds = n.Attachments.Where(a => a.Kind == NoteAttachmentKind.Photo).OrderBy(a => a.SortOrder).Select(a => a.Id).ToList(),
+            Remarks = n.Attachments.Count(a => a.AiResult == NoteCheckResult.NotConfirmed || a.AiResult == NoteCheckResult.Unsure),
         }).ToListAsync();
         return raw.Select(r => new NoteRow(r.Id, r.CreatedAt, r.Category, NoteRules.Preview(r.Text), r.Vehicle, r.Driver, r.CaptureId,
-            NoteRules.By(r.Author, r.ByDriver), r.Viewed, r.Removed, r.HasLocation, r.PhotoIds)).ToList();
+            NoteRules.By(r.Author, r.ByDriver), r.Viewed, r.Removed, r.HasLocation, r.PhotoIds, r.Remarks)).ToList();
     }
 
     /// <summary>Active vehicles for the note form (the chosen one stays in the list even when switched off).</summary>
@@ -365,7 +390,10 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
         var photos = note.Attachments
             .Where(a => a.Kind == NoteAttachmentKind.Photo)
             .OrderBy(a => a.SortOrder)
-            .Select(a => new NotePhotoView(a.Id, a.StepName, a.ThumbPath is not null))
+            .Select(a => new NotePhotoView(a.Id, a.StepName, a.ThumbPath is not null,
+                a.AiResult is NoteCheckResult.NoMatch ? null : a.AiResult,
+                a.AiResult is NoteCheckResult.Waiting ? null : a.AiReason,
+                a.StepId is null && a.AiResult is not (null or NoteCheckResult.NoMatch or NoteCheckResult.Waiting or NoteCheckResult.NotChecked) ? a.AiStepName : null))
             .ToList();
         return new NoteDetail(note, note.Category?.Name, note.Vehicle?.RegistrationNo, note.Driver?.FullName,
             NoteRules.By(Name(note.CreatedByUserId), note.ByDriver), Name(note.ViewedByUserId), Name(note.RemovedByUserId),

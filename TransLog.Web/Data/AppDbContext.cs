@@ -289,6 +289,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
                 .OnDelete(DeleteBehavior.Restrict);
             e.Property(a => a.Sha256).IsFixedLength().IsUnicode(false);
             e.HasIndex(a => new { a.CompanyId, a.NoteId });
+            // Part 9b: the AI check of note photos (the queue and the cost).
+            e.Property(a => a.AiCostUsd).HasPrecision(12, 6);
+            e.Property(a => a.AiUsdToZar).HasPrecision(10, 4);
+            e.Property(a => a.AiCostZar).HasPrecision(12, 4);
+            e.HasIndex(a => new { a.AiResult, a.AiNextTryAt });
+            e.HasIndex(a => a.AiReadAt);
         });
 
         // ---- AI prompts and capture types (Part 5a1) ----

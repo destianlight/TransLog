@@ -24,6 +24,31 @@ public enum NoteStepSource
 }
 
 /// <summary>
+/// Part 9b: what the AI said about a note photo. Stored as a number; never reorder. Null on a photo = nothing to check
+/// (office notes, a step without an insight, no steps to compare a free photo with, photos from before 9b).
+/// </summary>
+public enum NoteCheckResult
+{
+    /// <summary>In the queue: the background worker checks it soon.</summary>
+    Waiting = 0,
+
+    /// <summary>The photo shows what the insight asks for.</summary>
+    Confirmed = 1,
+
+    /// <summary>The photo does not show it (the driver may take it again in 9b2; never forced).</summary>
+    NotConfirmed = 2,
+
+    /// <summary>The AI could not tell (blurred, too dark, partly hidden).</summary>
+    Unsure = 3,
+
+    /// <summary>The AI was not available (no key, provider down after the retries) or could not answer. The note is complete.</summary>
+    NotChecked = 4,
+
+    /// <summary>A free photo that matches none of the steps: just an extra photo (nothing is shown).</summary>
+    NoMatch = 5,
+}
+
+/// <summary>
 /// Part 9a: a note category of a company (General, Damage, Breakdown, Load covered …). A category may carry a plan:
 /// up to 5 photos to take, each with an instruction for the driver and (Part 9b) an insight the AI checks.
 /// Never deleted, only switched off; Copy makes a new category from a proven one.
@@ -198,4 +223,66 @@ public class NoteAttachment
     /// <summary>SHA-256 of the stored file, 64 hex characters.</summary>
     [MaxLength(64)]
     public string? Sha256 { get; set; }
+
+    // ---- Part 9b: the AI check of this photo (background, like slips). Costs are shown only on SysAdmin pages. ----
+
+    /// <summary>Null = nothing to check; Waiting = in the queue; otherwise the answer.</summary>
+    public NoteCheckResult? AiResult { get; set; }
+
+    /// <summary>The AI's short reason (or why it was not checked).</summary>
+    [MaxLength(300)]
+    public string? AiReason { get; set; }
+
+    /// <summary>The step the photo was checked against: its own plan step, or the step the AI matched a free photo to.</summary>
+    public int? AiStepId { get; set; }
+
+    /// <summary>"Load covered › Trailer from the back" for a matched free photo; the step's name for a plan photo.</summary>
+    [MaxLength(140)]
+    public string? AiStepName { get; set; }
+
+    /// <summary>The category of the matched step (9b2: a Yes gives a note without a category this one).</summary>
+    public int? AiCategoryId { get; set; }
+
+    /// <summary>The insight as it was checked (the company may change it later).</summary>
+    [MaxLength(500)]
+    public string? AiInsight { get; set; }
+
+    public int AiAttempts { get; set; }
+
+    /// <summary>UTC; not before this time (retries after a provider problem).</summary>
+    public DateTime? AiNextTryAt { get; set; }
+
+    /// <summary>UTC; taken by a worker until then.</summary>
+    public DateTime? AiLockedUntil { get; set; }
+
+    public int? AiPromptVersion { get; set; }
+
+    public int? AiProviderId { get; set; }
+
+    [MaxLength(100)]
+    public string? AiModel { get; set; }
+
+    public int? AiInputTokens { get; set; }
+
+    public int? AiCachedTokens { get; set; }
+
+    public int? AiOutputTokens { get; set; }
+
+    public int? AiPriceId { get; set; }
+
+    public bool? AiPeak { get; set; }
+
+    public decimal? AiCostUsd { get; set; }
+
+    public decimal? AiUsdToZar { get; set; }
+
+    public decimal? AiCostZar { get; set; }
+
+    /// <summary>UTC; when the AI answered (null when no call was made).</summary>
+    public DateTime? AiReadAt { get; set; }
+
+    public int? AiMilliseconds { get; set; }
+
+    /// <summary>The AI's answer as it came (never edited).</summary>
+    public string? AiRawJson { get; set; }
 }

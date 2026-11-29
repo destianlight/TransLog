@@ -136,6 +136,10 @@
                     {
                         <span>Write the hints in plain words. The field list and the json example are added at <code>{fields}</code>, or at the end.</span>
                     }
+                    else if (Model.Kind == PromptKind.Task && Model.FixedKey == PromptRules.NoteCheckKey)
+                    {
+                        <span>Sent as the system message of every note photo check (Part 9b). TransLog adds the step and the company's insight (or the list of steps for a free photo) as the question. Keep the json shape of the example: TransLog reads it.</span>
+                    }
                     else if (Model.Kind == PromptKind.Task)
                     {
                         <span>Used by AI providers › Check provider. <code>{url}</code> (the page to read), <code>{domain}</code> and <code>{model}</code> are filled in; without <code>{url}</code> the page address is put first. Keep the json shape of the example: TransLog reads it.</span>

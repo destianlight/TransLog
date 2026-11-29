@@ -1,0 +1,26 @@
+@model TransLog.Web.Notes.NoteTestView
+@using TransLog.Web.Notes
+@* Part 9b: the answer of Test a photo (Note categories). Nothing is stored. *@
+<div class="border rounded-3 p-2 small" data-test-answer="@(Model.Result?.ToString().ToLowerInvariant() ?? "error")">
+    @if (Model.Error is not null)
+    {
+        <div class="text-danger" data-test-error>@Model.Error</div>
+    }
+    else if (Model.Result == NoteCheckResult.NoMatch)
+    {
+        <div>The AI did not match this photo to any photo of the plan. In a note it would be an extra photo.</div>
+    }
+    else if (Model.Result is NoteCheckResult r)
+    {
+        if (Model.LooksLike is not null)
+        {
+            <div class="mb-1">@("Looks like: " + Model.LooksLike)</div>
+        }
+        <span class="badge @NoteCheckRules.Badge(r)">@Icons.Svg(NoteCheckRules.Icon(r)) @NoteCheckRules.Label(r)</span>
+        if (Model.Reason is not null)
+        {
+            <span class="text-body-secondary">@Model.Reason</span>
+        }
+    }
+    <div class="text-body-secondary mt-1">@("Nothing was saved. Tests left today: " + Model.TestsLeft + ".")</div>
+</div>

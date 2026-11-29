@@ -7,6 +7,8 @@
     var chipAll = Chip("all");
     var chipNew = Chip("new");
     var chipRemoved = Chip("removed");
+    var chipAi = Chip("ai");
+    var aiLabel = Model.Remarks == 0 ? "AI remarks" : "AI remarks (" + Model.Remarks + ")";
     var newLabel = Model.Unviewed == 0 ? "New" : "New (" + Model.Unviewed + ")";
     var addHref = "/company/notes/new" + (Model.VehicleId is int nv ? "?vehicleId=" + nv : Model.DriverId is int nd ? "?driverId=" + nd : "");
 }
@@ -37,6 +39,7 @@
         <div class="tl-filters mb-3">
             <a class="@chipAll" asp-page="/Notes/Index" asp-all-route-data='Model.With(show: "all")'>All</a>
             <a class="@chipNew" asp-page="/Notes/Index" asp-all-route-data='Model.With(show: "new")' data-chip-new>@newLabel</a>
+            <a class="@chipAi" asp-page="/Notes/Index" asp-all-route-data='Model.With(show: "ai")' data-chip-ai>@aiLabel</a>
             <a class="@chipRemoved" asp-page="/Notes/Index" asp-all-route-data='Model.With(show: "removed")'>Removed</a>
         </div>
 

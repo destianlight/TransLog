@@ -41,3 +41,6 @@ public sealed record NoteDetail(
     string? RemovedBy,
     List<NotePhotoView> Photos,
     bool ForDriver);
+
+/// <summary>Part 9b: the answer of Test a photo on Note categories (nothing stored, no cost shown).</summary>
+public sealed record NoteTestView(string? Error, NoteCheckResult? Result, string? Reason, string? LooksLike, int TestsLeft);

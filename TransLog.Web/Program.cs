@@ -171,6 +171,8 @@ builder.Services.AddScoped<TransLog.Web.Reporting.DashboardReports>(); // Part 8
 // Part 9a: notes (text, photos, location) and the company's note categories with their photo plans.
 builder.Services.AddScoped<TransLog.Web.Notes.NoteService>();
 builder.Services.AddScoped<TransLog.Web.Notes.NoteSetup>();
+builder.Services.AddScoped<TransLog.Web.Notes.NoteChecker>(); // Part 9b
+builder.Services.AddScoped<TransLog.Web.Notes.NotePhotoReader>();
 // Part 5d1: USD/ZAR from Frankfurter, else the ECB daily file (Platform settings "Get rate" and the daily update).
 builder.Services.AddHttpClient(TransLog.Web.Ai.HttpRateFetcher.HttpName, c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<TransLog.Web.Ai.IRateFetcher, TransLog.Web.Ai.HttpRateFetcher>();

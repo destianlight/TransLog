@@ -10,6 +10,7 @@ namespace TransLog.Web.Areas.SysAdmin.Pages;
 /// Part 5a2b2: the slips the background worker read, across all companies: type, time, tokens, cost, errors and both
 /// raw answers. No photos (SysAdmins do not open slip photos). Also what is still waiting.
 /// Part 5b: 20 reads per page with Newer / Older.
+/// Part 9b: below them the newest 20 note photo checks (no photos either).
 /// </summary>
 public class AiReadsModel(AppDbContext db) : PageModel
 {
@@ -31,6 +32,17 @@ public class AiReadsModel(AppDbContext db) : PageModel
     public (int Count, decimal Zar) Last30Days { get; private set; }
 
     public List<SelectListItem> CompanyChoices { get; private set; } = [];
+
+    /// <summary>Part 9b: note photos the AI checked (newest 20), how many wait, and the last 30 days.</summary>
+    public sealed record NoteRow(int PhotoId, int NoteId, string Company, DateTime ReadAt, string? Step, NoteCheckResult? Result,
+        string? Reason, string? Model, int? Input, int? Cached, int? Output, decimal? CostZar, bool? Peak, int? Milliseconds,
+        int? PromptVersion, string? Json);
+
+    public List<NoteRow> NoteChecks { get; private set; } = [];
+
+    public int NotesWaiting { get; private set; }
+
+    public (int Count, decimal Zar) NotesLast30Days { get; private set; }
 
     public int? CompanyId { get; private set; }
 
@@ -66,6 +78,37 @@ public class AiReadsModel(AppDbContext db) : PageModel
         if (HasNext)
             Reads.RemoveAt(Reads.Count - 1);
         Waiting = await RowsAsync(all.Where(c => c.Status == CaptureStatus.Processing).OrderBy(c => c.ReceivedAt).Take(Shown), names);
+
+        // Part 9b: note photo checks.
+        var photos = db.NoteAttachments.IgnoreQueryFilters().AsNoTracking();
+        if (companyId is int cid)
+            photos = photos.Where(a => a.CompanyId == cid);
+        NotesWaiting = await photos.CountAsync(a => a.AiResult == NoteCheckResult.Waiting);
+        var noteCosts = await photos.Where(a => a.AiReadAt >= month).Select(a => a.AiCostZar).ToListAsync();
+        NotesLast30Days = (noteCosts.Count, noteCosts.Sum(z => z ?? 0));
+        var checks = await photos.Where(a => a.AiReadAt != null).OrderByDescending(a => a.AiReadAt).ThenByDescending(a => a.Id).Take(Shown)
+            .Select(a => new
+            {
+                a.Id,
+                a.NoteId,
+                a.CompanyId,
+                a.AiReadAt,
+                a.AiStepName,
+                a.AiResult,
+                a.AiReason,
+                a.AiModel,
+                a.AiInputTokens,
+                a.AiCachedTokens,
+                a.AiOutputTokens,
+                a.AiCostZar,
+                a.AiPeak,
+                a.AiMilliseconds,
+                a.AiPromptVersion,
+                a.AiRawJson,
+            }).ToListAsync();
+        NoteChecks = checks.Select(a => new NoteRow(a.Id, a.NoteId, names.TryGetValue(a.CompanyId, out var n) ? n : "?", a.AiReadAt!.Value,
+            a.AiStepName, a.AiResult, a.AiReason, a.AiModel, a.AiInputTokens, a.AiCachedTokens, a.AiOutputTokens, a.AiCostZar, a.AiPeak,
+            a.AiMilliseconds, a.AiPromptVersion, a.AiRawJson)).ToList();
     }
 
     /// <summary>Query values for a page link that keeps the company filter.</summary>

@@ -32,6 +32,7 @@
                 <li><a href="#review">The office review</a></li>
                 <li><a href="#categories">Categories and suggestions</a></li>
                 <li><a href="#photochecks">Photo checks and retakes</a></li>
+                <li><a href="#notechecks">Note photo checks</a></li>
                 <li><a href="#later">What comes later</a></li>
             </ol>
         </nav>
@@ -54,6 +55,7 @@
                     <tr><td>Type detection</td><td><code>detect</code></td><td>Step 1. Lists the company's types through <code>{types}</code> and asks for one key.</td></tr>
                     <tr><td>Capture type</td><td><code>fuel</code>, <code>weighbridge</code>, <code>odometer</code>, <code>receipt</code>, or your own</td><td>Step 2. A description (read by step 1), a field table and the reading prompt with hints.</td></tr>
                     <tr><td>Platform task</td><td><code>price_check</code></td><td>Not about slips: the prompt for AI providers › <a href="#pricecheck">Check provider</a>. Global and always on.</td></tr>
+                    <tr><td>Platform task</td><td><code>note_check</code></td><td>Not about slips: the system message for every <a href="#notechecks">note photo check</a>. Global and always on.</td></tr>
                 </tbody>
             </table>
         </div>
@@ -330,11 +332,23 @@ Answer in json exactly in this shape …
             <li>With <strong>Ask to retake</strong> on, the driver is asked <strong>once</strong> ("Please photograph it again: …" on My slips and on the slip). <strong>Photograph it again</strong> is on every slip being checked. The new photo is a new slip ("retake of #12") and the old slip goes to Removed ("Replaced by #15"); the office can restore it. A retake that fails again is not asked again. Office uploads never ask for a retake.</li>
         </ul>
 
-        <h2 id="later" class="h4 mt-5">20. What comes later</h2>
+        <h2 id="notechecks" class="h4 mt-5">20. Note photo checks (Part 9b)</h2>
+        <ul class="small">
+            <li>A company's note categories can ask for photos (Company ▾ › Note categories), each with an <strong>AI insight</strong>: one plain sentence saying what the photo must show, for example "The back flap is closed and strapped". Companies write only that sentence.</li>
+            <li>Every photo on a <strong>driver's</strong> note is checked in the background by the same worker that reads slips (after the slips). Office notes are not checked.</li>
+            <li>A photo taken in a plan step is checked against that step's insight. A <strong>free photo</strong> (no category, or outside the steps) is first matched to a step (the note's category's steps when it has a plan, else the steps of every active category; only steps with an insight and not already filled), then checked. One call per photo.</li>
+            <li>Answers: <strong>Confirmed</strong>, <strong>Not confirmed</strong> or <strong>Unsure</strong> with a short reason, shown under the photo to the office and to the driver. Notes with a Not confirmed or Unsure photo are under <strong>AI remarks</strong> on the Notes list. A free photo that matches no step shows nothing.</li>
+            <li>Nothing blocks a note. No provider or key: <strong>Not checked</strong> at once. A provider problem is tried again after 2, 10 and 30 minutes, then Not checked.</li>
+            <li>The prompt is the platform task <strong>Note photo check</strong> (<code>note_check</code>, AI prompts › Platform tasks), sent as the system message; TransLog adds the step and insight, or the list of steps, as the question. Keep the json shape of its example.</li>
+            <li>Owners and Admins can try an insight with <strong>Test a photo</strong> (per photo of a plan, with the sentence as typed) or <strong>Test a free photo</strong> (per category). Nothing is stored; at most 30 tests per company per day. Each test is in the company's Activity.</li>
+            <li>Cost (about R0.01 per photo) is stored on each photo and shown only here: <a href="/sysadmin/aireads#notechecks">AI reads › Note photos</a>. Never on company pages.</li>
+        </ul>
+
+        <h2 id="later" class="h4 mt-5">21. What comes later</h2>
         <ul class="small">
             <li>Companies cannot make their own slip types. When a company needs another kind of slip, a SysAdmin adds it here (AI prompts › New type, scope Selected companies). Check rules per company come later.</li>
             <li><strong>Later:</strong> vehicle and driver fields (a printed trailer plate or driver name matched to the fleet), check rules per company or per type.</li>
-            <li><strong>Part 8:</strong> reports (km per litre, cost per km, expenses per category, dashboard, CSV export).</li>
+            <li><strong>Part 9b2:</strong> the driver answers "This looks like … Is it?" for a free photo, and Take it again for a Not confirmed photo. <strong>9c</strong> voice notes, <strong>9d</strong> video notes.</li>
         </ul>
     </div>
 </section>

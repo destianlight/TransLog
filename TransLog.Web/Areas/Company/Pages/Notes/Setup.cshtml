@@ -15,8 +15,10 @@
             Drivers and the office pick a category when they write a note. A category can ask for photos: a short
             <strong>plan</strong> of up to @NoteRules.MaxSteps photos, each with an <strong>instruction</strong> the driver sees
             before taking it. Nothing is required: the driver can skip any photo and the note is still sent. The
-            <strong>AI insight</strong> says what the photo must show (for example: the tarpaulin covers the whole load);
-            TransLog will check photos against it in a later update. Use <strong>Copy</strong> to start a new category from one that works.
+            <strong>AI insight</strong> says what the photo must show, in one plain sentence (for example: the tarpaulin covers the
+            whole load). The AI checks drivers' photos against it in the background and the note shows Confirmed, Not confirmed or
+            Unsure; a photo outside the plan is matched to the photo it looks like. Try a sentence with <strong>Test a photo</strong>
+            (nothing is saved). Use <strong>Copy</strong> to start a new category from one that works.
         </p>
 
         @if (TempData["Message"] is string message)
@@ -78,10 +80,20 @@
                                     {
                                         <button type="submit" class="btn btn-sm btn-outline-secondary" formaction="@("?handler=MoveStep&by=1")" aria-label="Move down">&darr;</button>
                                     }
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-test-step="@s.Id" data-category-id="@c.Id">@Icons.Svg("lightning-charge-fill") Test a photo</button>
                                     <button type="submit" class="btn btn-sm btn-outline-danger ms-auto" formaction="@("?handler=RemoveStep")"
                                             data-confirm="Notes already sent keep their photos." data-confirm-title="Remove this photo from the plan?" data-confirm-ok="Remove">@Icons.Svg("trash") Remove</button>
                                 </div>
+                                <div class="mt-2" data-test-result hidden></div>
                             </form>
+                        }
+                        @if (c.Steps.Any(x => !string.IsNullOrWhiteSpace(x.Insight)))
+                        {
+                            <div class="mb-2">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-test-free="@c.Id">@Icons.Svg("lightning-charge-fill") Test a free photo</button>
+                                <span class="small text-body-secondary">The AI finds which photo of this plan it is, then checks it.</span>
+                                <div class="mt-2" data-test-result hidden></div>
+                            </div>
                         }
                         @if (c.Steps.Count < NoteRules.MaxSteps)
                         {
@@ -103,9 +115,14 @@
             }
         </div>
 
+        <input type="file" id="noteTestFile" accept="image/*" hidden />
         <form method="post" asp-page-handler="AddCategory" class="tl-card p-3 mt-3 d-flex flex-wrap gap-2">
             <input name="name" class="form-control w-auto flex-grow-1" maxlength="@NoteRules.MaxCategoryName" placeholder="New category, for example: Load covered" aria-label="New category" />
             <button type="submit" class="btn btn-tl">@Icons.Svg("plus-lg") Add category</button>
         </form>
     </div>
 </section>
+
+@section Scripts {
+    <script src="~/resources/page-note-setup.js" asp-append-version="true"></script>
+}

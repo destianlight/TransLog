@@ -1,5 +1,8 @@
 @model TransLog.Web.Notes.NoteDetail
-@* Part 9a: a note as shown on its page, for the driver (his own notes) and the office. *@
+@using TransLog.Web.Data
+@using TransLog.Web.Notes
+@* Part 9a: a note as shown on its page, for the driver (his own notes) and the office. Part 9b: the AI check under each
+   photo (badge and reason; "Looks like …" for a free photo the AI matched to a step). *@
 @{
     var n = Model.Note;
     var inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -56,6 +59,20 @@
                     <img src="@("/files/note/" + p.Id + (p.HasThumb ? "/thumb" : ""))" alt="@(p.StepName ?? "Photo")" class="img-fluid rounded w-100 tl-note-photo" loading="lazy" />
                     <span class="d-block small text-center text-body-secondary mt-1">@(p.StepName ?? "Photo")</span>
                 </a>
+                @if (p.Result is NoteCheckResult result)
+                {
+                    <div class="small mt-1" data-note-check="@p.Id" data-result="@result.ToString().ToLowerInvariant()">
+                        @if (p.LooksLike is not null)
+                        {
+                            <div class="text-body-secondary" data-looks-like>@("Looks like " + p.LooksLike)</div>
+                        }
+                        <span class="badge @NoteCheckRules.Badge(result)">@Icons.Svg(NoteCheckRules.Icon(result)) @NoteCheckRules.Label(result)</span>
+                        @if (p.Reason is not null)
+                        {
+                            <span class="text-body-secondary">@p.Reason</span>
+                        }
+                    </div>
+                }
             </div>
         }
     </div>

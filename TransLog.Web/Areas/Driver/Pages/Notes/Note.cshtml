@@ -12,6 +12,10 @@
             <h1 class="tl-h2 mb-0 ms-2">Note</h1>
         </div>
         <partial name="_NoteBody" model="Model.Detail" />
+        @if (Model.Detail.Photos.Any(p => p.Result == NoteCheckResult.Waiting))
+        {
+            <div class="small text-body-secondary mb-3" data-note-live="@n.Id">@Icons.Svg("hourglass-split") The AI is checking the photos. This page updates by itself.</div>
+        }
         @if (n.RemovedAt is null)
         {
             <form method="post" asp-page-handler="Remove" asp-route-id="@n.Id" data-confirm="The office will no longer see it in the list." data-confirm-title="Remove this note?" data-confirm-ok="Remove">
@@ -20,3 +24,11 @@
         }
     </div>
 </section>
+
+@section Scripts {
+    @if (Model.Detail.Photos.Any(p => p.Result == NoteCheckResult.Waiting))
+    {
+        <script src="~/resources/lib-signalr.min.js" asp-append-version="true"></script>
+        <script src="~/resources/page-note-live.js" asp-append-version="true"></script>
+    }
+}

@@ -51,6 +51,9 @@ public sealed class CaptureLive(IHubContext<CaptureHub> hub, ILogger<CaptureLive
     /// <summary>Part 9a: a new note {id} (office lists show "New notes · Show").</summary>
     public const string NoteAdded = "note";
 
+    /// <summary>Part 9b: the AI finished checking a photo of note {id} (the note pages load again).</summary>
+    public const string NoteChecked = "notecheck";
+
     /// <summary>To the company's office users and to the given users (the sender and the driver's login).</summary>
     public Task ChangedAsync(int companyId, int captureId, CaptureStatus status, bool reading, params int?[] userIds) =>
         SendAsync(Changed, companyId, userIds, new { id = captureId, status = (int)status, reading });
@@ -61,6 +64,10 @@ public sealed class CaptureLive(IHubContext<CaptureHub> hub, ILogger<CaptureLive
     /// <summary>Part 9a: a new note, to the company's office users and the writer.</summary>
     public Task NoteAsync(int companyId, int noteId, params int?[] userIds) =>
         SendAsync(NoteAdded, companyId, userIds, new { id = noteId });
+
+    /// <summary>Part 9b: to the company's office users and the note's writer.</summary>
+    public Task NoteCheckedAsync(int companyId, int noteId, params int?[] userIds) =>
+        SendAsync(NoteChecked, companyId, userIds, new { id = noteId });
 
     private async Task SendAsync(string method, int companyId, IEnumerable<int?> userIds, object message)
     {
