@@ -316,7 +316,7 @@ public class CaptureReader(AppDbContext db, SlipReader reader, IFileStore files,
 /// <summary>
 /// Part 5a2b2: reads waiting slips in the background, inside the web app (no separate service). Two slips at a time.
 /// Looks at startup, whenever an upload wakes it, and every 30 s. Settings: <c>Ai:Worker:Enabled</c> (default true),
-/// <c>Ai:Worker:EverySeconds</c> (default 30), <c>Ai:Worker:StartDelaySeconds</c> (default 5).
+/// <c>Ai:Worker:EverySeconds</c> (default 30), <c>Ai:Worker:StartDelaySeconds</c> (default 45: keeps the worker away from the first page loads after a cold start).
 /// </summary>
 public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfiguration config, ILogger<AiWorker> log) : BackgroundService
 {
@@ -341,7 +341,7 @@ public sealed class AiWorker(IServiceScopeFactory scopes, AiQueue queue, IConfig
         _dailyRate = config.GetValue("Ai:Worker:DailyRate", true);
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, config.GetValue("Ai:Worker:StartDelaySeconds", 5))), stop);
+            await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, config.GetValue("Ai:Worker:StartDelaySeconds", 45))), stop);
             await Task.WhenAll(Enumerable.Range(0, AtOnce).Select(n => LoopAsync(every, n == 0, stop)));
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)

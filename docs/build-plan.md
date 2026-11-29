@@ -44,7 +44,7 @@ This file replaces the old `TrokLogix2-build-plan.md` and `TransLog-Part3-fleet.
 - Switching a driver off closes their link and switches their login off (logged out within 5 minutes via the security stamp). Switching back on turns the login back on.
 - Secrets never go in the repository. The server holds `appsettings.Production.json`.
 - The first system admin is created at startup from `SysAdmin:Email` / `SysAdmin:Password` when none exists; afterwards those values are ignored.
-- The app applies database migrations itself at startup.
+- The app applies database migrations itself at startup. Fast start (29 Nov 2026): one query checks for pending migrations; when none are pending and `Startup.Version` in PlatformSettings equals `DbInitializer.StartupVersion`, roles, seeds, upgrades and the driver login move are skipped. Raise `StartupVersion` whenever a seed, upgrade or startup data fix changes. The log shows "Startup: ... took N ms" per step. The worker waits 45 s after start (`Ai:Worker:StartDelaySeconds`). Deploy publishes ReadyToRun.
 
 ## Data model
 
