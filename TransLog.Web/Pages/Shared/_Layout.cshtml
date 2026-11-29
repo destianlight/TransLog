@@ -107,6 +107,7 @@
                                 <li class="nav-item"><a class="nav-link tl-navlink @OnExact("/driver")" asp-area="Driver" asp-page="/Index">@Icons.Svg("house") Home</a></li>
                                 <li class="nav-item"><a class="nav-link tl-navlink @On("/driver/capture")" asp-area="Driver" asp-page="/Capture">@Icons.Svg("camera") Photograph</a></li>
                                 <li class="nav-item"><a class="nav-link tl-navlink @On("/driver/slips")" asp-area="Driver" asp-page="/Slips">@Icons.Svg("images") My slips</a></li>
+                                <li class="nav-item"><a class="nav-link tl-navlink @On("/driver/fuel")" asp-area="Driver" asp-page="/Fuel">@Icons.Svg("fuel-pump") My fuel</a></li>
                                 <li class="nav-item"><a class="nav-link tl-navlink @On("/driver/myvehicle")" asp-area="Driver" asp-page="/MyVehicle">@Icons.Svg("truck-front") My vehicle</a></li>
                             }
                             else if (User.GetCompanyId() is not null)
@@ -130,6 +131,13 @@
                                         {
                                             <li><a class="dropdown-item tl-navlink" href="/company/captures?handler=Next">@Icons.Svg("list-check") Check slips</a></li>
                                         }
+                                    </ul>
+                                </li>
+                                @* Part 8a: reports in their own group (every office role). *@
+                                <li class="nav-item dropdown">
+                                    <a class="nav-link tl-navlink dropdown-toggle @On("/company/reports")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">@Icons.Svg("bar-chart-line") Reports</a>
+                                    <ul class="dropdown-menu dropdown-menu-end">
+                                        <li><a class="dropdown-item tl-navlink @On("/company/reports/fuel")" asp-area="Company" asp-page="/Reports/Fuel">@Icons.Svg("fuel-pump") Fuel report</a></li>
                                     </ul>
                                 </li>
                                 if (fleetAdmin)

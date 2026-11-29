@@ -408,3 +408,7 @@ a.tl-avatar-link .tl-avatar-edit {
 /* 6b fix 2: Captured slips in two columns on wide screens */
 .tl-slip-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
 @media (min-width: 992px) { .tl-slip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Part 8a: reports (wide page, chart boxes: Chart.js needs a box with a height) */
+.tl-wide { max-width: 1320px; }
+.tl-chart { position: relative; height: 260px; }
+.tl-chart-sm { height: 200px; }

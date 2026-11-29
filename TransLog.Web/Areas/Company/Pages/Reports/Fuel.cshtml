@@ -1,0 +1,231 @@
+@page "/company/reports/fuel"
+@using TransLog.Web.Reporting
+@model FuelModel
+@{
+    ViewData["Title"] = "Fuel report";
+    var total = Model.Result.Total;
+    var hasData = total.Pairs > 0;
+}
+
+<section class="tl-section pt-4">
+    <div class="container tl-wide">
+        <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+            <div>
+                <p class="tl-eyebrow mb-1">Reports</p>
+                <h1 class="tl-h2 mb-0">Fuel report</h1>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm" href="@Model.Link(handler: "Csv")" data-csv>@Icons.Svg("cloud-arrow-up") Download CSV</a>
+        </div>
+
+        <form method="get" action="/company/reports/fuel" class="tl-card mb-3" data-filter>
+            <div class="row g-2 align-items-end">
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1" for="from">From (slip date)</label>
+                    <input class="form-control" type="date" id="from" name="from" value="@FuelFmt.Day(Model.From)" />
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1" for="to">To</label>
+                    <input class="form-control" type="date" id="to" name="to" value="@FuelFmt.Day(Model.To)" />
+                </div>
+                <div class="col-12 col-md-3">
+                    <label class="form-label small mb-1" for="vehicleId">Vehicle</label>
+                    <select class="form-select" id="vehicleId" name="vehicleId">
+                        <option value="">All vehicles</option>
+                        @foreach (var c in Model.VehicleChoices)
+                        {
+                            <option value="@c.Value" selected="@(Model.VehicleId?.ToString() == c.Value)">@c.Text</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-md-3 d-flex gap-2">
+                    @if (Model.ByDriver)
+                    {
+                        <input type="hidden" name="view" value="driver" />
+                    }
+                    <button class="btn btn-tl flex-grow-1" type="submit">Show</button>
+                </div>
+            </div>
+        </form>
+
+        <ul class="nav nav-pills mb-3" data-view>
+            <li class="nav-item"><a class="nav-link @(Model.ByDriver ? "" : "active")" href="@Model.Link(view: "vehicle")">By vehicle</a></li>
+            <li class="nav-item"><a class="nav-link @(Model.ByDriver ? "active" : "")" href="@Model.Link(view: "driver")">By driver</a></li>
+        </ul>
+
+        @if (total.Checking > 0)
+        {
+            <div class="alert alert-info small" data-checking>
+                @(total.Checking == 1 ? "1 fuel slip is" : total.Checking + " fuel slips are") still being checked. They count now and may change when the office finishes checking them.
+                @if (Model.CanCheck)
+                {
+                    <a class="alert-link" href="/company/captures?handler=Next">Check slips</a>
+                }
+            </div>
+        }
+        @if (Model.Result.NoVehicle > 0)
+        {
+            <div class="alert alert-warning small" data-novehicle>
+                @(Model.Result.NoVehicle == 1 ? "1 fuel slip has" : Model.Result.NoVehicle + " fuel slips have") no vehicle and cannot be used. Set the vehicle on its review page.
+            </div>
+        }
+
+        @if (!hasData)
+        {
+            <div class="tl-card" data-empty>
+                <p class="mb-1">No km per litre can be worked out for these dates yet.</p>
+                <p class="small text-body-secondary mb-0">A truck needs two fuel slips with an odometer reading and litres. Removed and rejected slips never count.</p>
+            </div>
+        }
+        else
+        {
+            <div class="row g-2 mb-3" data-tiles>
+                <div class="col-6 col-md-4 col-xl-2"><div class="tl-card p-2"><div class="small text-body-secondary">Km per litre</div><div class="fs-4 fw-semibold" data-kpl>@FuelFmt.Num(total.KmPerLitre, "0.00")</div></div></div>
+                <div class="col-6 col-md-4 col-xl-2"><div class="tl-card p-2"><div class="small text-body-secondary">Litres per 100 km</div><div class="fs-4 fw-semibold">@FuelFmt.Num(total.LitresPer100, "0.0")</div></div></div>
+                <div class="col-6 col-md-4 col-xl-2"><div class="tl-card p-2"><div class="small text-body-secondary">Fuel cost per km</div><div class="fs-4 fw-semibold" data-rpk>@FuelFmt.Rand(total.RandPerKm)</div></div></div>
+                <div class="col-6 col-md-4 col-xl-2"><div class="tl-card p-2"><div class="small text-body-secondary">Km</div><div class="fs-4 fw-semibold">@FuelFmt.Num(total.Km, "#,0")</div></div></div>
+                <div class="col-6 col-md-4 col-xl-2"><div class="tl-card p-2"><div class="small text-body-secondary">Litres</div><div class="fs-4 fw-semibold">@FuelFmt.Num(total.Litres, "#,0")</div></div></div>
+                <div class="col-6 col-md-4 col-xl-2"><div class="tl-card p-2"><div class="small text-body-secondary">Fuel bought</div><div class="fs-4 fw-semibold">@FuelFmt.Rand(total.Amount)</div></div></div>
+            </div>
+            @if (total.NoAmount > 0)
+            {
+                <p class="small text-body-secondary">@(total.NoAmount == 1 ? "1 fill has" : total.NoAmount + " fills have") no amount, so rand figures leave them out.</p>
+            }
+
+            <div class="row g-3 mb-3">
+                <div class="col-lg-6"><div class="tl-card"><h2 class="h6">Km per litre</h2><div class="tl-chart"><canvas id="chartKpl" aria-label="Km per litre"></canvas></div></div></div>
+                <div class="col-lg-6"><div class="tl-card"><h2 class="h6">Fuel cost per km (rand)</h2><div class="tl-chart"><canvas id="chartRpk" aria-label="Fuel cost per km"></canvas></div></div></div>
+            </div>
+        }
+
+        @if (Model.Groups.Count > 0)
+        {
+            <div class="tl-card p-0 mb-3">
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0" data-groups>
+                        <thead>
+                            <tr>
+                                <th>@(Model.ByDriver ? "Driver" : "Vehicle")</th>
+                                <th class="text-end">Fills</th>
+                                <th class="text-end">Km</th>
+                                <th class="text-end">Litres</th>
+                                <th class="text-end">Km/l</th>
+                                <th class="text-end">l/100 km</th>
+                                <th class="text-end">Fuel</th>
+                                <th class="text-end">R/km</th>
+                                <th class="text-end">R/litre</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var g in Model.Groups)
+                            {
+                                var t = g.Totals;
+                                <tr data-group="@g.Id" class="@(Model.Selected?.Id == g.Id ? "table-active" : "")">
+                                    <td><a href="@Model.Link(detail: g.Id)">@g.Name</a></td>
+                                    <td class="text-end">@t.Fills</td>
+                                    <td class="text-end">@FuelFmt.Num(t.Km, "#,0")</td>
+                                    <td class="text-end">@FuelFmt.Num(t.Litres, "#,0")</td>
+                                    <td class="text-end fw-semibold">@FuelFmt.Num(t.KmPerLitre, "0.00")</td>
+                                    <td class="text-end">@FuelFmt.Num(t.LitresPer100, "0.0")</td>
+                                    <td class="text-end">@FuelFmt.Rand(t.Amount)</td>
+                                    <td class="text-end">@FuelFmt.Rand(t.RandPerKm)</td>
+                                    <td class="text-end">@FuelFmt.Rand(t.RandPerLitre)</td>
+                                    <td class="text-nowrap">
+                                        @if (t.Odd > 0)
+                                        {
+                                            <span class="badge text-bg-warning" title="Pairs far from the usual km per litre">@t.Odd odd</span>
+                                        }
+                                        @if (t.Checking > 0)
+                                        {
+                                            <span class="badge text-bg-secondary">@t.Checking checking</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+
+        @if (Model.Selected is { } sel)
+        {
+            <div class="tl-card mb-3" data-detail>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <h2 class="h5 mb-0">@sel.Name</h2>
+                    <a class="small" href="@Model.Link()">Close</a>
+                </div>
+                @if (sel.Totals.Pairs > 0)
+                {
+                    <div class="tl-chart tl-chart-sm mb-3"><canvas id="chartDetail" aria-label="Km per litre for each fill"></canvas></div>
+                }
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Slip</th>
+                                <th>@(Model.ByDriver ? "Vehicle" : "Driver")</th>
+                                <th class="text-end">Odometer</th>
+                                <th class="text-end">Km</th>
+                                <th class="text-end">Litres</th>
+                                <th class="text-end">Km/l</th>
+                                <th class="text-end">Amount</th>
+                                <th class="text-end">R/km</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in sel.Rows.OrderByDescending(x => x.Fill.Day).ThenByDescending(x => x.Fill.Photo).ThenByDescending(x => x.Fill.CaptureId))
+                            {
+                                <tr data-fill="@r.Fill.CaptureId" data-kind="@r.Kind.ToString().ToLowerInvariant()" class="@(r.Odd ? "table-warning" : (r.Kind == FuelRowKind.Pair ? "" : "text-body-secondary"))">
+                                    <td class="text-nowrap">@FuelFmt.Day(r.Fill.Day)</td>
+                                    <td><a href="/company/captures/@r.Fill.CaptureId">#@r.Fill.CaptureId</a></td>
+                                    <td>@(Model.ByDriver ? r.Fill.Vehicle : (r.Fill.Driver ?? "–"))</td>
+                                    <td class="text-end">@FuelFmt.Num(r.Fill.Odometer, "#,0.#")</td>
+                                    <td class="text-end">@FuelFmt.Num(r.Km, "#,0.#")</td>
+                                    <td class="text-end">@FuelFmt.Num(r.Fill.Litres, "#,0.##")</td>
+                                    <td class="text-end fw-semibold">@FuelFmt.Num(r.KmPerLitre, "0.00")</td>
+                                    <td class="text-end">@FuelFmt.Rand(r.Fill.Amount)</td>
+                                    <td class="text-end">@FuelFmt.Rand(r.RandPerKm)</td>
+                                    <td class="text-nowrap">
+                                        @if (r.Odd)
+                                        {
+                                            <span class="badge text-bg-warning" data-odd>Odd</span>
+                                        }
+                                        @if (r.Fill.Checking)
+                                        {
+                                            <span class="badge text-bg-secondary" data-checking-badge>Being checked</span>
+                                        }
+                                    </td>
+                                </tr>
+                                @if (r.Note is not null)
+                                {
+                                    <tr class="small text-body-secondary"><td></td><td colspan="9" data-note>@r.Note</td></tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+
+        <details class="small text-body-secondary mb-4">
+            <summary>How this is worked out</summary>
+            <ul class="mt-2">
+                <li>Only fuel slips (Diesel and Petrol; AdBlue and oil are not fuel) that are being checked or approved. Removed and rejected slips never count.</li>
+                <li>For each truck the slips are put in date order. Km = the odometer of a slip minus the odometer of the slip before it. Litres = the litres of the later slip (a full tank each time).</li>
+                <li>The figure for the dates is all km divided by all litres, not an average of averages. Fuel cost per km = the rand of those slips divided by their km.</li>
+                <li>A slip without an odometer gives its litres to the next slip that has one. An odometer that is not higher than the last one is left out. The last slip before the From date is the starting reading.</li>
+                <li>A pair that is far from the truck's usual km per litre (40% or more, once a truck has 4 pairs) is marked odd but still counted, so a leak or missing fuel is not hidden.</li>
+                <li>Each pair belongs to the driver who made the later fill.</li>
+            </ul>
+        </details>
+    </div>
+</section>
+
+@section Scripts {
+    <script type="application/json" id="fuelChartData">@Html.Raw(Model.ChartJson)</script>
+    <script src="~/resources/lib-chart.min.js" asp-append-version="true"></script>
+    <script src="~/resources/page-reports.js" asp-append-version="true"></script>
+}

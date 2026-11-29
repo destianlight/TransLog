@@ -148,6 +148,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
             e.HasIndex(c => new { c.CompanyId, c.DriverId, c.CapturedAt });
             e.HasIndex(c => new { c.CompanyId, c.VehicleId, c.CapturedAt });
             e.HasIndex(c => new { c.CompanyId, c.CaptureTypeId, c.Category }); // Part 7a: reports per category
+            e.HasIndex(c => new { c.CompanyId, c.VehicleId, c.EventDate }); // Part 8a: the fuel report (last reading of a truck)
 
             // Part 5a2b2: what the AI read, and the queue (Status Processing = waiting to be read).
             e.HasOne(c => c.CaptureType).WithMany().HasForeignKey(c => c.CaptureTypeId).OnDelete(DeleteBehavior.Restrict);
