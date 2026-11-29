@@ -125,7 +125,21 @@ public sealed record NoteRow(int Id, DateTime CreatedAt, string? Category, strin
     int? CaptureId, string By, bool Viewed, bool Removed, bool HasLocation, List<int> PhotoIds, int AiRemarks = 0);
 
 /// <summary>A photo on the note page. Part 9b: the AI check (null = nothing checked) and, for a free photo, the step it looks like.</summary>
-public sealed record NotePhotoView(int Id, string? StepName, bool HasThumb, NoteCheckResult? Result = null, string? Reason = null, string? LooksLike = null);
+/// <param name="AskStep">Part 9b2 (driver): "This looks like <AskStep>. Is it?".</param>
+/// <param name="OffersRetake">Part 9b2 (driver): "Take it again?" now; <paramref name="RetakeAfterYes"/>: after a Yes.</param>
+/// <param name="ByDriver">Part 9b2: the driver chose this step (his Yes).</param>
+/// <param name="SaidNo">Part 9b2: the step the AI thought it was when the driver said No.</param>
+/// <param name="RetakeResult">Part 9b2: the old photo was taken again; the new photo's check (Waiting while checked).</param>
+/// <param name="IsRetake">Part 9b2: this photo was taken again for another one ("Again: <step>").</param>
+public sealed record NotePhotoView(int Id, string? StepName, bool HasThumb, NoteCheckResult? Result = null, string? Reason = null, string? LooksLike = null,
+    string? AskStep = null, bool OffersRetake = false, bool RetakeAfterYes = false, bool ByDriver = false, string? SaidNo = null,
+    bool Retaken = false, NoteCheckResult? RetakeResult = null, bool IsRetake = false);
+
+/// <summary>Part 9b2: what a Yes / No or a retake did (shown to the driver; JSON for the page).</summary>
+public sealed record NoteAnswerResult(bool Ok, string? Error = null, string? StepName = null, bool OfferRetake = false)
+{
+    public static NoteAnswerResult Fail(string error) => new(false, error);
+}
 
 /// <summary>
 /// Part 9a: saves notes and answers who may see them. A note is never refused for missing information: a category,
@@ -262,8 +276,8 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
         // whose step has an insight, or a free photo when some step has one. Office notes are not checked.
         if (byDriver && note.Attachments.Count > 0)
         {
-            var active = await db.NoteCategories.AsNoTracking().Include(x => x.Steps).Where(x => x.IsActive).ToListAsync();
-            var freeSteps = NoteCheckRules.Candidates(category, active, usedSteps);
+            // Part 9b2: only the note's own plan (no plan, no AI).
+            var freeSteps = NoteCheckRules.Candidates(category, usedSteps);
             foreach (var a in note.Attachments)
             {
                 var step = a.StepId is int sid ? category!.Steps.First(x => x.Id == sid) : null;
@@ -280,16 +294,7 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             }
         }
 
-        // Plan photos first in the plan's order, then the extras in the order they were taken.
-        var order = category?.Steps.OrderBy(s => s.SortOrder).ThenBy(s => s.Id).Select(s => s.Id).ToList() ?? new List<int>();
-        var sorted = note.Attachments
-            .Select((a, i) => (a, i))
-            .OrderBy(x => x.a.StepId is int s ? order.IndexOf(s) : NoteRules.MaxSteps + 1)
-            .ThenBy(x => x.i)
-            .Select(x => x.a)
-            .ToList();
-        for (var i = 0; i < sorted.Count; i++)
-            sorted[i].SortOrder = i;
+        Sort(note.Attachments, category);
 
         if (note.Text is null && note.Attachments.Count == 0)
             return NoteSaveResult.Fail(NoteRules.EmptyNote);
@@ -317,6 +322,127 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
         return new NoteSaveResult(true, note.Id, Skipped: skipped);
     }
 
+    /// <summary>Plan photos first in the plan's order, then the extras (and retakes) in the order they were taken.</summary>
+    private static void Sort(List<NoteAttachment> attachments, NoteCategory? category)
+    {
+        var order = category?.Steps.OrderBy(s => s.SortOrder).ThenBy(s => s.Id).Select(s => s.Id).ToList() ?? new List<int>();
+        var sorted = attachments
+            .Select((a, i) => (a, i))
+            .OrderBy(x => x.a.StepId is int s && order.Contains(s) ? order.IndexOf(s) : NoteRules.MaxSteps + 1)
+            .ThenBy(x => x.a.Id == 0 ? x.i : x.a.SortOrder)
+            .ThenBy(x => x.i)
+            .Select(x => x.a)
+            .ToList();
+        for (var i = 0; i < sorted.Count; i++)
+            sorted[i].SortOrder = i;
+    }
+
+    /// <summary>The driver's own note, not removed, with its photos and its category's plan (null when not his).</summary>
+    private async Task<Note?> OwnNoteAsync(ClaimsPrincipal user, int noteId)
+    {
+        if (!user.IsInRole(Roles.Driver))
+            return null;
+        return await Visible(user).AsTracking()
+            .Include(n => n.Attachments)
+            .Include(n => n.Category).ThenInclude(c => c!.Steps)
+            .FirstOrDefaultAsync(n => n.Id == noteId && n.RemovedAt == null);
+    }
+
+    /// <summary>
+    /// Part 9b2: the driver answers "This looks like <step>. Is it?". Yes: the photo takes that step (StepSource Driver);
+    /// its AI check stays (it was checked against that step). No: a plain extra photo.
+    /// </summary>
+    public async Task<NoteAnswerResult> AnswerAsync(ClaimsPrincipal user, int noteId, int photoId, bool yes)
+    {
+        var note = await OwnNoteAsync(user, noteId);
+        var a = note?.Attachments.FirstOrDefault(x => x.Id == photoId && x.Kind == NoteAttachmentKind.Photo);
+        if (note is null || a is null)
+            return NoteAnswerResult.Fail("This photo is not on your note.");
+        var filled = new HashSet<int>(note.Attachments.Where(x => x.Id != a.Id && x.StepId != null).Select(x => x.StepId!.Value));
+        if (!NoteCheckRules.AsksIsIt(a, note.CategoryId, filled))
+            return NoteAnswerResult.Fail("This photo has no question any more.");
+        var step = note.Category?.Steps.FirstOrDefault(x => x.Id == a.AiStepId);
+        if (yes && step is null)
+            return NoteAnswerResult.Fail("That photo was taken out of the category's plan.");
+
+        a.DriverAnswer = yes ? NoteDriverAnswer.Yes : NoteDriverAnswer.No;
+        a.DriverAnsweredAt = DateTime.UtcNow;
+        if (yes)
+        {
+            a.StepId = step!.Id;
+            a.StepName = step.Name;
+            a.StepSource = NoteStepSource.Driver;
+            Sort(note.Attachments, note.Category);
+        }
+        await db.SaveChangesAsync();
+        await live.NoteCheckedAsync(note.CompanyId, note.Id, note.CreatedByUserId);
+        return new NoteAnswerResult(true, StepName: a.StepName, OfferRetake: yes && NoteCheckRules.OffersRetake(a, false));
+    }
+
+    /// <summary>
+    /// Part 9b2: "Take it again?" The new photo is added to the note as another photo (the old one keeps its step) and
+    /// waits for the AI check against the old photo's step. Offered once per photo.
+    /// </summary>
+    public async Task<NoteAnswerResult> RetakeAsync(ClaimsPrincipal user, int noteId, int photoId, byte[] photo, byte[]? thumb)
+    {
+        var note = await OwnNoteAsync(user, noteId);
+        var old = note?.Attachments.FirstOrDefault(x => x.Id == photoId && x.Kind == NoteAttachmentKind.Photo);
+        if (note is null || old is null)
+            return NoteAnswerResult.Fail("This photo is not on your note.");
+        if (!NoteCheckRules.OffersRetake(old, note.Attachments.Any(x => x.RetakeOfId == old.Id)))
+            return NoteAnswerResult.Fail("This photo was already taken again.");
+        var size = JpegInfo.Read(photo);
+        if (size is null || size.Value.Width > CaptureUpload.MaxSide || size.Value.Height > CaptureUpload.MaxSide)
+            return NoteAnswerResult.Fail("This photo cannot be used. Take it again.");
+
+        var now = DateTime.UtcNow;
+        var folder = string.Create(CultureInfo.InvariantCulture, $"notes/{note.CompanyId}/{now:yyyy}/{now:MM}");
+        var name = Guid.NewGuid().ToString("N");
+        var path = $"{folder}/{name}.jpg";
+        var useThumb = thumb is not null && JpegInfo.Read(thumb) is not null ? thumb : null;
+        var thumbPath = useThumb is null ? null : $"{folder}/{name}-t.jpg";
+        await files.SaveAsync(path, photo);
+        if (thumbPath is not null)
+            await files.SaveAsync(thumbPath, useThumb!);
+
+        note.Attachments.Add(new NoteAttachment
+        {
+            CompanyId = note.CompanyId,
+            NoteId = note.Id,
+            Kind = NoteAttachmentKind.Photo,
+            FilePath = path,
+            ThumbPath = thumbPath,
+            ContentType = "image/jpeg",
+            Bytes = photo.Length,
+            Width = size.Value.Width,
+            Height = size.Value.Height,
+            SortOrder = note.Attachments.Count == 0 ? 0 : note.Attachments.Max(x => x.SortOrder) + 1,
+            Sha256 = Convert.ToHexStringLower(SHA256.HashData(photo)),
+            RetakeOfId = old.Id,
+            AiResult = NoteCheckResult.Waiting,
+            AiStepId = old.AiStepId,
+            AiStepName = old.StepName,
+            AiCategoryId = old.AiCategoryId,
+            AiInsight = old.AiInsight,
+        });
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // Sent twice at once (the unique index keeps one retake per photo).
+            files.Delete(path);
+            if (thumbPath is not null)
+                files.Delete(thumbPath);
+            db.ChangeTracker.Clear();
+            return NoteAnswerResult.Fail("This photo was already taken again.");
+        }
+        aiQueue.Wake();
+        await live.NoteCheckedAsync(note.CompanyId, note.Id, note.CreatedByUserId);
+        return new NoteAnswerResult(true, StepName: old.StepName);
+    }
+
     private Task<int?> FindAsync(Guid key) =>
         db.Notes.Where(n => n.ClientKey == key).Select(n => (int?)n.Id).FirstOrDefaultAsync();
 
@@ -338,7 +464,10 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             Removed = n.RemovedAt != null,
             HasLocation = n.Latitude != null,
             PhotoIds = n.Attachments.Where(a => a.Kind == NoteAttachmentKind.Photo).OrderBy(a => a.SortOrder).Select(a => a.Id).ToList(),
-            Remarks = n.Attachments.Count(a => a.AiResult == NoteCheckResult.NotConfirmed || a.AiResult == NoteCheckResult.Unsure),
+            // Part 9b2: as NoteCheckRules.CountsAsRemark (a No, or a Confirmed retake, settles it).
+            Remarks = n.Attachments.Count(a => (a.AiResult == NoteCheckResult.NotConfirmed || a.AiResult == NoteCheckResult.Unsure)
+                && a.DriverAnswer != NoteDriverAnswer.No
+                && !n.Attachments.Any(r => r.RetakeOfId == a.Id && r.AiResult == NoteCheckResult.Confirmed)),
         }).ToListAsync();
         return raw.Select(r => new NoteRow(r.Id, r.CreatedAt, r.Category, NoteRules.Preview(r.Text), r.Vehicle, r.Driver, r.CaptureId,
             NoteRules.By(r.Author, r.ByDriver), r.Viewed, r.Removed, r.HasLocation, r.PhotoIds, r.Remarks)).ToList();
@@ -387,17 +516,48 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
         var names = await db.Users.Where(u => ids.Contains(u.Id) && u.CompanyId == note.CompanyId)
             .Select(u => new { u.Id, u.FullName }).ToDictionaryAsync(u => u.Id, u => u.FullName);
         string? Name(int? id) => id is int i && names.TryGetValue(i, out var n) ? n : null;
-        var photos = note.Attachments
-            .Where(a => a.Kind == NoteAttachmentKind.Photo)
-            .OrderBy(a => a.SortOrder)
-            .Select(a => new NotePhotoView(a.Id, a.StepName, a.ThumbPath is not null,
-                a.AiResult is NoteCheckResult.NoMatch ? null : a.AiResult,
-                a.AiResult is NoteCheckResult.Waiting ? null : a.AiReason,
-                a.StepId is null && a.AiResult is not (null or NoteCheckResult.NoMatch or NoteCheckResult.Waiting or NoteCheckResult.NotChecked) ? a.AiStepName : null))
-            .ToList();
+        var all = note.Attachments.Where(a => a.Kind == NoteAttachmentKind.Photo).ToList();
+        var forDriver = user.IsInRole(Roles.Driver);
+        var open = note.RemovedAt is null;
+        var photos = all.OrderBy(a => a.SortOrder).Select(a => PhotoView(a, all, note, forDriver && open)).ToList();
         return new NoteDetail(note, note.Category?.Name, note.Vehicle?.RegistrationNo, note.Driver?.FullName,
             NoteRules.By(Name(note.CreatedByUserId), note.ByDriver), Name(note.ViewedByUserId), Name(note.RemovedByUserId),
-            photos, user.IsInRole(Roles.Driver));
+            photos, forDriver);
+    }
+
+    /// <summary>One photo as shown: the AI check, and (Part 9b2) the driver's question, answer and retake.</summary>
+    private static NotePhotoView PhotoView(NoteAttachment a, List<NoteAttachment> all, Note note, bool driverMayAct)
+    {
+        var retake = all.FirstOrDefault(x => x.RetakeOfId == a.Id);
+        var filled = new HashSet<int>(all.Where(x => x.Id != a.Id && x.StepId != null).Select(x => x.StepId!.Value));
+        var saidNo = a.DriverAnswer == NoteDriverAnswer.No;
+        var result = a.AiResult is NoteCheckResult.NoMatch || saidNo ? null : a.AiResult;
+        var matched = a.StepId is null && a.RetakeOfId is null && !saidNo
+            && (a.AiResult is NoteCheckResult.Confirmed or NoteCheckResult.NotConfirmed or NoteCheckResult.Unsure);
+        var looksLike = matched ? a.AiStepName : null;
+        var ask = driverMayAct && NoteCheckRules.AsksIsIt(a, note.CategoryId, filled) ? StepOnly(a.AiStepName) : null;
+        var offers = driverMayAct && NoteCheckRules.OffersRetake(a, retake is not null);
+        var afterYes = ask is not null && retake is null && NoteCheckRules.IsRemark(a.AiResult);
+        var name = a.StepName ?? (a.RetakeOfId is not null ? "Again: " + (a.AiStepName ?? "photo") : null);
+        return new NotePhotoView(a.Id, name, a.ThumbPath is not null,
+            result,
+            a.AiResult is NoteCheckResult.Waiting || saidNo ? null : a.AiReason,
+            looksLike,
+            ask, offers, afterYes,
+            a.StepSource == NoteStepSource.Driver,
+            saidNo ? a.AiStepName : null,
+            retake is not null,
+            retake?.AiResult,
+            a.RetakeOfId is not null);
+    }
+
+    /// <summary>"Load covered › Trailer from the back" → "Trailer from the back".</summary>
+    private static string? StepOnly(string? label)
+    {
+        if (label is null)
+            return null;
+        var i = label.LastIndexOf(" › ", StringComparison.Ordinal);
+        return i < 0 ? label : label[(i + 3)..];
     }
 
     /// <summary>New notes the office has not opened yet (removed ones not counted).</summary>

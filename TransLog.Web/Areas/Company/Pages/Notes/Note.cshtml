@@ -3,6 +3,9 @@
 @{
     var n = Model.Detail.Note;
     ViewData["Title"] = "Note #" + n.Id;
+    var waiting = Model.Detail.Photos.Any(p => p.Result == NoteCheckResult.Waiting);
+    // Part 9b2: a driver's note follows his answers, retakes and checks live (the page loads again).
+    var follow = n.ByDriver && n.RemovedAt is null;
 }
 
 <section class="tl-section pt-4">
@@ -18,7 +21,7 @@
         }
 
         <partial name="_NoteBody" model="Model.Detail" />
-        @if (Model.Detail.Photos.Any(p => p.Result == NoteCheckResult.Waiting))
+        @if (waiting)
         {
             <div class="small text-body-secondary mb-3" data-note-live="@n.Id">@Icons.Svg("hourglass-split") The AI is checking the photos. This page updates by itself.</div>
         }
@@ -47,7 +50,11 @@
 </section>
 
 @section Scripts {
-    @if (Model.Detail.Photos.Any(p => p.Result == NoteCheckResult.Waiting))
+    @if (follow && !waiting)
+    {
+        <span hidden data-note-follow="@n.Id"></span>
+    }
+    @if (waiting || follow)
     {
         <script src="~/resources/lib-signalr.min.js" asp-append-version="true"></script>
         <script src="~/resources/page-note-live.js" asp-append-version="true"></script>

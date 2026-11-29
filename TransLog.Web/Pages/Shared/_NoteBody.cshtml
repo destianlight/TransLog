@@ -2,7 +2,8 @@
 @using TransLog.Web.Data
 @using TransLog.Web.Notes
 @* Part 9a: a note as shown on its page, for the driver (his own notes) and the office. Part 9b: the AI check under each
-   photo (badge and reason; "Looks like …" for a free photo the AI matched to a step). *@
+   photo (badge and reason; "Looks like …" for a free photo the AI matched to a step). Part 9b2: the driver's question
+   "This looks like <step>. Is it?" and "Take it again?" (page-note-answer.js), and both sides see his answer and retake. *@
 @{
     var n = Model.Note;
     var inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -54,15 +55,15 @@
     <div class="row g-2 mb-3">
         @foreach (var p in Model.Photos)
         {
-            <div class="col-6 col-md-4">
+            <div class="col-6 col-md-4" data-photo-box="@p.Id">
                 <a href="@("/files/note/" + p.Id)" target="_blank" class="d-block tl-card p-1 text-decoration-none" data-note-photo="@p.Id">
                     <img src="@("/files/note/" + p.Id + (p.HasThumb ? "/thumb" : ""))" alt="@(p.StepName ?? "Photo")" class="img-fluid rounded w-100 tl-note-photo" loading="lazy" />
-                    <span class="d-block small text-center text-body-secondary mt-1">@(p.StepName ?? "Photo")</span>
+                    <span class="d-block small text-center text-body-secondary mt-1" data-photo-label>@(p.StepName ?? "Photo")</span>
                 </a>
                 @if (p.Result is NoteCheckResult result)
                 {
                     <div class="small mt-1" data-note-check="@p.Id" data-result="@result.ToString().ToLowerInvariant()">
-                        @if (p.LooksLike is not null)
+                        @if (p.LooksLike is not null && p.AskStep is null)
                         {
                             <div class="text-body-secondary" data-looks-like>@("Looks like " + p.LooksLike)</div>
                         }
@@ -71,6 +72,53 @@
                         {
                             <span class="text-body-secondary">@p.Reason</span>
                         }
+                    </div>
+                }
+                @if (p.ByDriver)
+                {
+                    <div class="small text-body-secondary mt-1" data-driver-yes>@(Model.ForDriver ? "You chose this photo for this step." : "The driver chose this photo for this step.")</div>
+                }
+                @if (p.SaidNo is not null)
+                {
+                    <div class="small text-body-secondary mt-1" data-driver-no>@(Model.ForDriver ? "You said it is not " + p.SaidNo + "." : "The AI thought it was " + p.SaidNo + "; the driver said no.")</div>
+                }
+                @if (p.Retaken)
+                {
+                    var again = p.RetakeResult ?? NoteCheckResult.NotChecked;
+                    <div class="small mt-1" data-retaken="@again.ToString().ToLowerInvariant()">
+                        <span class="text-body-secondary">Taken again:</span>
+                        @if (p.RetakeResult is null)
+                        {
+                            <span class="text-body-secondary">not checked</span>
+                        }
+                        else
+                        {
+                            <span class="badge @NoteCheckRules.Badge(again)">@Icons.Svg(NoteCheckRules.Icon(again)) @NoteCheckRules.Label(again)</span>
+                        }
+                    </div>
+                }
+                @if (p.AskStep is not null)
+                {
+                    <div class="border rounded-3 p-2 mt-1 small" data-note-ask="@p.Id">
+                        <div class="mb-2">This looks like <strong>@p.AskStep</strong>. Is it?</div>
+                        <form method="post" action="@("/driver/notes/" + n.Id + "?handler=Answer")" class="d-flex gap-2" data-note-answer="@p.Id">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="photoId" value="@p.Id" />
+                            <button type="submit" name="yes" value="true" class="btn btn-sm btn-success" data-answer="true">@Icons.Svg("check-lg") Yes</button>
+                            <button type="submit" name="yes" value="false" class="btn btn-sm btn-outline-secondary" data-answer="false">@Icons.Svg("x-lg") No</button>
+                        </form>
+                    </div>
+                }
+                @if (p.OffersRetake || p.RetakeAfterYes)
+                {
+                    <div class="border rounded-3 p-2 mt-1 small" data-note-retake="@p.Id" hidden="@(!p.OffersRetake)">
+                        <div class="mb-2">Take it again?</div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-retake-take>@Icons.Svg("camera") Camera</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-retake-pick>@Icons.Svg("images") Gallery</button>
+                        </div>
+                        <div class="text-body-secondary mt-1" data-retake-status hidden></div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary mt-1" data-retake-again hidden>@Icons.Svg("arrow-repeat") Try again</button>
                     </div>
                 }
             </div>

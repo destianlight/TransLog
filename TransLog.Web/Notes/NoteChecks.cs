@@ -68,26 +68,46 @@ public static class NoteCheckRules
     public const string TestAction = "NoteCheckTested";
 
     /// <summary>
-    /// The steps a free photo can be matched to: the note's category's steps when it has a plan, else the steps of every
-    /// active category. Only steps with an insight, and not a step already filled on this note.
+    /// The steps a free photo can be matched to: the steps of the note's own category's plan with an insight, not already
+    /// filled on this note. Part 9b2: a note whose category has no plan (General, Damage …) has none: no plan, no AI.
     /// </summary>
-    public static List<NoteCandidate> Candidates(NoteCategory? noteCategory, IEnumerable<NoteCategory> active, ISet<int> filled)
+    public static List<NoteCandidate> Candidates(NoteCategory? noteCategory, ISet<int> filled)
     {
-        var source = noteCategory is not null && noteCategory.Steps.Count > 0
-            ? new List<NoteCategory> { noteCategory }
-            : active.Where(c => c.IsActive).OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ToList();
         var list = new List<NoteCandidate>();
-        foreach (var c in source)
+        if (noteCategory is null)
+            return list;
+        foreach (var s in noteCategory.Steps.OrderBy(s => s.SortOrder).ThenBy(s => s.Id))
         {
-            foreach (var s in c.Steps.OrderBy(s => s.SortOrder).ThenBy(s => s.Id))
-            {
-                if (string.IsNullOrWhiteSpace(s.Insight) || filled.Contains(s.Id))
-                    continue;
-                list.Add(new NoteCandidate(s.Id, c.Id, c.Name, s.Name, s.Insight.Trim()));
-            }
+            if (string.IsNullOrWhiteSpace(s.Insight) || filled.Contains(s.Id))
+                continue;
+            list.Add(new NoteCandidate(s.Id, noteCategory.Id, noteCategory.Name, s.Name, s.Insight.Trim()));
         }
         return list;
     }
+
+    /// <summary>
+    /// Part 9b2: the driver is asked "This looks like <step>. Is it?": a free photo (not a retake) the AI matched to a step
+    /// of the note's category, not answered yet, and that step has no photo yet.
+    /// </summary>
+    public static bool AsksIsIt(NoteAttachment a, int? noteCategoryId, ISet<int> filled) =>
+        a.StepId is null && a.RetakeOfId is null && a.DriverAnswer is null
+        && a.AiStepId is int step && !filled.Contains(step)
+        && a.AiCategoryId is not null && a.AiCategoryId == noteCategoryId
+        && (a.AiResult is NoteCheckResult.Confirmed or NoteCheckResult.NotConfirmed or NoteCheckResult.Unsure);
+
+    /// <summary>
+    /// Part 9b2: "Take it again?" is offered once for a photo in a step that is Not confirmed or Unsure (never for a retake,
+    /// never twice).
+    /// </summary>
+    public static bool OffersRetake(NoteAttachment a, bool alreadyRetaken) =>
+        !alreadyRetaken && a.RetakeOfId is null && a.StepId is not null && a.AiStepId is not null && IsRemark(a.AiResult);
+
+    /// <summary>
+    /// Part 9b2: a photo counts as an AI remark for the office: Not confirmed or Unsure, unless the driver said it is not
+    /// that step, or its retake was Confirmed.
+    /// </summary>
+    public static bool CountsAsRemark(NoteCheckResult? result, NoteDriverAnswer? answer, NoteCheckResult? retake) =>
+        IsRemark(result) && answer != NoteDriverAnswer.No && retake != NoteCheckResult.Confirmed;
 
     /// <summary>The question for a photo taken in a plan step.</summary>
     public static string PlanText(NoteCandidate step) =>
@@ -230,7 +250,8 @@ public static class NoteCheckRules
         {
             a.AiStepId = r.Step.StepId;
             a.AiCategoryId = r.Step.CategoryId;
-            a.AiStepName = Cut(a.StepId is null ? r.Step.Label : r.Step.Step, 140);
+            // A matched free photo: "Category › Step"; a plan photo or a retake (Part 9b2): the step's name.
+            a.AiStepName = Cut(a.StepId is null && a.RetakeOfId is null ? r.Step.Label : r.Step.Step, 140);
             a.AiInsight = Cut(r.Step.Insight, 500);
         }
     }
@@ -404,7 +425,9 @@ public class NotePhotoReader(AppDbContext db, NoteChecker checker, IFileStore fi
             .ToListAsync(ct);
         NoteCandidate? plan = null;
         var candidates = new List<NoteCandidate>();
-        if (a.StepId is int stepId)
+        // Part 9b2: a retake has no step of its own; it is checked against the old photo's step.
+        var planStep = a.StepId ?? (a.RetakeOfId is not null ? a.AiStepId : null);
+        if (planStep is int stepId)
         {
             var step = categories.SelectMany(c => c.Steps).FirstOrDefault(s => s.Id == stepId);
             var cat = step is null ? null : categories.First(c => c.Id == step.CategoryId);
@@ -417,7 +440,7 @@ public class NotePhotoReader(AppDbContext db, NoteChecker checker, IFileStore fi
             var filled = await db.NoteAttachments.IgnoreQueryFilters()
                 .Where(x => x.NoteId == a.NoteId && x.CompanyId == a.CompanyId && x.Id != a.Id && x.StepId != null)
                 .Select(x => x.StepId!.Value).ToListAsync(ct);
-            candidates = NoteCheckRules.Candidates(categories.FirstOrDefault(c => c.Id == note.CategoryId), categories, new HashSet<int>(filled));
+            candidates = NoteCheckRules.Candidates(categories.FirstOrDefault(c => c.Id == note.CategoryId), new HashSet<int>(filled));
             if (candidates.Count == 0)
                 return await DoneAsync(a, note, null, null);
         }

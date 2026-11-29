@@ -3,6 +3,8 @@
 @{
     ViewData["Title"] = "Note";
     var n = Model.Detail.Note;
+    var waiting = Model.Detail.Photos.Any(p => p.Result == NoteCheckResult.Waiting);
+    var acts = Model.Detail.Photos.Any(p => p.AskStep is not null || p.OffersRetake || p.RetakeAfterYes);
 }
 
 <section class="tl-section pt-4">
@@ -11,8 +13,20 @@
             <a class="btn btn-sm btn-outline-secondary" href="/driver/notes">&larr; My notes</a>
             <h1 class="tl-h2 mb-0 ms-2">Note</h1>
         </div>
+        @if (TempData["Message"] is string message)
+        {
+            <div class="alert alert-info py-2">@message</div>
+        }
         <partial name="_NoteBody" model="Model.Detail" />
-        @if (Model.Detail.Photos.Any(p => p.Result == NoteCheckResult.Waiting))
+        @if (acts)
+        {
+            @* Part 9b2: the hidden pickers for Take it again; page-note-answer.js shrinks the photo and sends it. *@
+            <div id="noteRetake" data-url="@("/driver/notes/" + n.Id + "?handler=Retake")" hidden>
+                <input type="file" id="retakeCamera" accept="image/*" capture="environment" />
+                <input type="file" id="retakeGallery" accept="image/*" />
+            </div>
+        }
+        @if (waiting)
         {
             <div class="small text-body-secondary mb-3" data-note-live="@n.Id">@Icons.Svg("hourglass-split") The AI is checking the photos. This page updates by itself.</div>
         }
@@ -26,7 +40,11 @@
 </section>
 
 @section Scripts {
-    @if (Model.Detail.Photos.Any(p => p.Result == NoteCheckResult.Waiting))
+    @if (acts)
+    {
+        <script src="~/resources/page-note-answer.js" asp-append-version="true"></script>
+    }
+    @if (waiting)
     {
         <script src="~/resources/lib-signalr.min.js" asp-append-version="true"></script>
         <script src="~/resources/page-note-live.js" asp-append-version="true"></script>

@@ -149,22 +149,26 @@ public class Part9b1Tests(FakeAiApp f) : IClassFixture<FakeAiApp>
     }
 
     [Fact]
-    public async Task A_free_photo_on_a_note_without_a_plan_is_matched_against_every_active_category()
+    public async Task A_free_photo_is_matched_only_to_the_notes_own_plan_and_shows_nothing_when_it_matches_no_step()
     {
         f.Fake.Reset();
         f.Fake.Answer = (_, _) => FakeVisionClient.Ok("{\"step\": null, \"match\": null, \"result\": null, \"reason\": null}");
-        var (owner, _, _) = await CompanyAsync("Note Check Two", "owner@notecheck-two.test");
+        var (owner, load, _) = await CompanyAsync("Note Check Two", "owner@notecheck-two.test");
         await NoteFlow.AddDriverWithLoginAsync(f.App, owner, "Lerato", "Checktwo", "0829910002");
         var phone = await _s.LoginAsync("0829910002", "driver1");
 
-        var noteId = await NoteFlow.SendOkAsync(phone, false, new() { ["text"] = "Something on the road" }, new NoteFlow.Photo(TestJpeg.Make(900, 1200)));
+        // Part 9b2: no plan, no AI (a note without a category is not checked).
+        var none = await NoteFlow.SendOkAsync(phone, false, new() { ["text"] = "Something on the road" }, new NoteFlow.Photo(TestJpeg.Make(900, 1200)));
+        Assert.Null(Assert.Single(await PhotosAsync(none)).AiResult);
+
+        var noteId = await NoteFlow.SendOkAsync(phone, false, new() { ["categoryId"] = load.ToString() }, new NoteFlow.Photo(TestJpeg.Make(900, 1200)));
         var photo = Assert.Single(await PhotosAsync(noteId));
         Assert.Equal(NoteCheckResult.Waiting, photo.AiResult);
         Assert.Equal(NoteCheckResult.NoMatch, await CheckAsync(f.Ai.Services, photo.Id));
         var asked = Assert.Single(f.Fake.Asked).Prompt;
         Assert.Contains("Load covered › Trailer from the side", asked);
         Assert.Contains("Load covered › Trailer from the back", asked);
-        Assert.Contains("Tyres › Front left tyre", asked);
+        Assert.DoesNotContain("Front left tyre", asked);
 
         // No match: just an extra photo, nothing shown.
         Assert.DoesNotContain("data-note-check=", await NoteFlow.HtmlAsync(owner, "/company/notes/" + noteId));
@@ -305,22 +309,18 @@ public class NoteCheckRuleTests
     };
 
     [Fact]
-    public void Candidates_come_from_the_notes_plan_or_else_from_every_active_category()
+    public void Candidates_come_only_from_the_notes_own_plan()
     {
         var load = Cat(1, "Load", true, (11, "Side", "Closed."), (12, "Back", "Strapped."), (13, "Seat", null));
-        var tyres = Cat(2, "Tyres", true, (21, "Front", "Tread visible."));
-        var old = Cat(3, "Old", false, (31, "Gone", "Anything."));
         var general = Cat(4, "General", true);
-        var all = new List<NoteCategory> { load, tyres, old, general };
 
-        var fromPlan = NoteCheckRules.Candidates(load, all, new HashSet<int> { 11 });
+        var fromPlan = NoteCheckRules.Candidates(load, new HashSet<int> { 11 });
         Assert.Equal(new[] { 12 }, fromPlan.Select(c => c.StepId).ToArray());
         Assert.Equal("Load › Back", fromPlan[0].Label);
 
-        var fromAll = NoteCheckRules.Candidates(general, all, new HashSet<int>());
-        Assert.Equal(new[] { 11, 12, 21 }, fromAll.Select(c => c.StepId).ToArray());
-        Assert.Equal(fromAll.Select(c => c.StepId), NoteCheckRules.Candidates(null, all, new HashSet<int>()).Select(c => c.StepId));
-        Assert.Empty(NoteCheckRules.Candidates(null, new List<NoteCategory> { general, old }, new HashSet<int>()));
+        // Part 9b2: no plan, no AI.
+        Assert.Empty(NoteCheckRules.Candidates(general, new HashSet<int>()));
+        Assert.Empty(NoteCheckRules.Candidates(null, new HashSet<int>()));
     }
 
     [Fact]

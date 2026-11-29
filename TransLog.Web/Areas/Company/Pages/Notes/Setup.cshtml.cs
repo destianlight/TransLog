@@ -92,7 +92,7 @@ public class SetupModel(NoteSetup setup, NoteChecker checker, AppDbContext db, A
         }
         else
         {
-            candidates = NoteCheckRules.Candidates(category, new List<NoteCategory>(), new HashSet<int>());
+            candidates = NoteCheckRules.Candidates(category, new HashSet<int>());
             if (candidates.Count == 0)
                 return Result(Answer("Give at least one photo of this plan an AI insight first, and Save it."));
         }

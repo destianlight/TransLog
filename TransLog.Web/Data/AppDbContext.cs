@@ -295,6 +295,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
             e.Property(a => a.AiCostZar).HasPrecision(12, 4);
             e.HasIndex(a => new { a.AiResult, a.AiNextTryAt });
             e.HasIndex(a => a.AiReadAt);
+            // Part 9b2: a photo is taken again at most once.
+            e.HasIndex(a => a.RetakeOfId).IsUnique().HasFilter("[RetakeOfId] IS NOT NULL");
         });
 
         // ---- AI prompts and capture types (Part 5a1) ----

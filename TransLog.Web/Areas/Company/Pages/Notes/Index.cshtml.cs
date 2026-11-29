@@ -38,7 +38,10 @@ public class IndexModel(NoteService notes, NoteSetup setup) : PageModel
     public int Remarks { get; private set; }
 
     private static readonly System.Linq.Expressions.Expression<Func<Note, bool>> Remarked = n =>
-        n.RemovedAt == null && n.Attachments.Any(a => a.AiResult == NoteCheckResult.NotConfirmed || a.AiResult == NoteCheckResult.Unsure);
+        n.RemovedAt == null && n.Attachments.Any(a => (a.AiResult == NoteCheckResult.NotConfirmed || a.AiResult == NoteCheckResult.Unsure)
+            // Part 9b2: a No from the driver, or a Confirmed retake, settles the remark (NoteCheckRules.CountsAsRemark).
+            && a.DriverAnswer != NoteDriverAnswer.No
+            && !n.Attachments.Any(r => r.RetakeOfId == a.Id && r.AiResult == NoteCheckResult.Confirmed));
 
     public List<SelectListItem> CategoryChoices { get; private set; } = new();
 

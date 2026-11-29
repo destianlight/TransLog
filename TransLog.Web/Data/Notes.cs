@@ -48,6 +48,16 @@ public enum NoteCheckResult
     NoMatch = 5,
 }
 
+/// <summary>Part 9b2: the driver's answer to "This looks like <step>. Is it?". Stored as a number; never reorder.</summary>
+public enum NoteDriverAnswer
+{
+    /// <summary>The photo took the step (StepSource Driver).</summary>
+    Yes = 0,
+
+    /// <summary>A plain extra photo: the AI's match and result no longer count.</summary>
+    No = 1,
+}
+
 /// <summary>
 /// Part 9a: a note category of a company (General, Damage, Breakdown, Load covered …). A category may carry a plan:
 /// up to 5 photos to take, each with an instruction for the driver and (Part 9b) an insight the AI checks.
@@ -285,4 +295,18 @@ public class NoteAttachment
 
     /// <summary>The AI's answer as it came (never edited).</summary>
     public string? AiRawJson { get; set; }
+
+    // ---- Part 9b2: the driver's answer and Take it again ----
+
+    /// <summary>The driver's answer to "This looks like <step>. Is it?" (free photos the AI matched); null = not answered.</summary>
+    public NoteDriverAnswer? DriverAnswer { get; set; }
+
+    /// <summary>UTC.</summary>
+    public DateTime? DriverAnsweredAt { get; set; }
+
+    /// <summary>
+    /// On a photo the driver took again: the photo it was taken again for (no FK). It has no step of its own and is
+    /// checked against the old photo's step (AiStepId). At most one per photo (unique index).
+    /// </summary>
+    public int? RetakeOfId { get; set; }
 }
