@@ -412,3 +412,11 @@ a.tl-avatar-link .tl-avatar-edit {
 .tl-wide { max-width: 1320px; }
 .tl-chart { position: relative; height: 260px; }
 .tl-chart-sm { height: 200px; }
+
+/* Part 9a: notes. */
+.tl-note-thumb { width: 64px; height: 64px; object-fit: cover; display: block; }
+.tl-note-empty { display: flex; align-items: center; justify-content: center; background: var(--bs-tertiary-bg); color: var(--bs-secondary-color); font-size: 1.4rem; }
+.tl-note-new { border-left: 4px solid #F97316; }
+.tl-note-new .fw-semibold { font-weight: 700 !important; }
+.tl-note-text { white-space: pre-line; overflow-wrap: anywhere; }
+.tl-note-photo { aspect-ratio: 1 / 1; object-fit: cover; }

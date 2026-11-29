@@ -1,0 +1,28 @@
+@page
+@model TransLog.Web.Areas.DriverArea.Pages.Notes.NewModel
+@{
+    ViewData["Title"] = "Add a note";
+}
+
+<section class="tl-section pt-4">
+    <div class="container" style="max-width: 640px">
+        <div class="d-flex align-items-center gap-2 mb-3">
+            <a class="btn btn-sm btn-outline-secondary" href="/driver/notes">&larr; My notes</a>
+            <h1 class="tl-h2 mb-0 ms-2">Add a note</h1>
+        </div>
+        @if (!Model.HasDriver)
+        {
+            <div class="tl-card">Your login is not linked to a driver. Ask your company to check your driver details.</div>
+        }
+        else
+        {
+            <p class="text-body-secondary small">About the truck, damage, a problem on the road, or anything the office should know. Choose a category to be guided through the photos it needs; you can skip any of them.</p>
+            <partial name="_NoteForm" model="Model.Form" />
+        }
+    </div>
+</section>
+
+@section Scripts {
+    <script src="~/resources/page-note-queue.js" asp-append-version="true"></script>
+    <script src="~/resources/page-note-form.js" asp-append-version="true"></script>
+}

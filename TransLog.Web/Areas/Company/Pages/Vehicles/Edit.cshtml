@@ -67,6 +67,11 @@
                 <button type="submit" class="btn btn-tl">Add</button>
             </form>
         </div>
+
+        @* Part 9a: notes about this vehicle. *@
+        <div class="mt-4">
+            <partial name="_NotesBox" model="new TransLog.Web.Notes.NotesBoxQuery(VehicleId: Model.Id)" />
+        </div>
     </div>
 </section>
 

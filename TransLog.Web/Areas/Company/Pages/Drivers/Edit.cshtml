@@ -110,6 +110,11 @@
                 </form>
             }
         </div>
+
+        @* Part 9a: notes about this driver. *@
+        <div class="mt-4">
+            <partial name="_NotesBox" model="new TransLog.Web.Notes.NotesBoxQuery(DriverId: Model.Id)" />
+        </div>
     </div>
 </section>
 

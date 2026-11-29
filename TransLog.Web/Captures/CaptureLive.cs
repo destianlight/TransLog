@@ -48,12 +48,19 @@ public sealed class CaptureLive(IHubContext<CaptureHub> hub, ILogger<CaptureLive
     public const string Changed = "capture";
     public const string Added = "added";
 
+    /// <summary>Part 9a: a new note {id} (office lists show "New notes · Show").</summary>
+    public const string NoteAdded = "note";
+
     /// <summary>To the company's office users and to the given users (the sender and the driver's login).</summary>
     public Task ChangedAsync(int companyId, int captureId, CaptureStatus status, bool reading, params int?[] userIds) =>
         SendAsync(Changed, companyId, userIds, new { id = captureId, status = (int)status, reading });
 
     public Task AddedAsync(int companyId, int captureId, params int?[] userIds) =>
         SendAsync(Added, companyId, userIds, new { id = captureId });
+
+    /// <summary>Part 9a: a new note, to the company's office users and the writer.</summary>
+    public Task NoteAsync(int companyId, int noteId, params int?[] userIds) =>
+        SendAsync(NoteAdded, companyId, userIds, new { id = noteId });
 
     private async Task SendAsync(string method, int companyId, IEnumerable<int?> userIds, object message)
     {

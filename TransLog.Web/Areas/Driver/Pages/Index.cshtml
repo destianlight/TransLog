@@ -54,6 +54,11 @@
                     </span>
                 </span>
             </a>
+            @* Part 9a: notes (damage, a problem on the road, anything the office should know). *@
+            <a class="tl-card tl-card-link tl-bigbtn" href="/driver/notes/new" data-add-note>
+                @Icons.Svg("chat-square-text")
+                <span>Add a note<span class="d-block small fw-normal text-body-secondary" id="noteWaitingText">Damage, a problem on the road, anything</span></span>
+            </a>
             <a class="tl-card tl-card-link tl-bigbtn" asp-page="/Slips">
                 @Icons.Svg("images")
                 <span>My slips<span class="d-block small fw-normal text-body-secondary" id="waitingText">Photos you sent</span></span>
@@ -73,6 +78,7 @@
 @section Scripts {
     @* Photos still on the phone are sent as soon as the driver opens the app. *@
     <script src="~/resources/page-capture-queue.js" asp-append-version="true"></script>
+    <script src="~/resources/page-note-queue.js" asp-append-version="true"></script>
     <script>
         (function () {
             var text = document.getElementById('waitingText');
@@ -82,6 +88,16 @@
                 text.classList.toggle('text-warning-emphasis', n > 0);
             });
             TLQueue.sendAll();
+            // Part 9a: notes still on the phone are sent too.
+            var notesText = document.getElementById('noteWaitingText');
+            window.addEventListener('tlnotes', function (e) {
+                var n = e.detail.count;
+                if (n > 0) {
+                    notesText.textContent = n === 1 ? '1 note waiting to send' : n + ' notes waiting to send';
+                    notesText.classList.add('text-warning-emphasis');
+                }
+            });
+            TLNotes.sendAll();
         })();
     </script>
 }

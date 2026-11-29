@@ -1,0 +1,64 @@
+@model TransLog.Web.Notes.NoteRowView
+@* Part 9a: one note in a list (office Notes, My notes, the notes box). New (unviewed) notes are bold with a "New" badge
+   on office lists; a driver's list shows "Seen" instead. *@
+@{
+    var r = Model.Row;
+    var when = AppCulture.ToSast(r.CreatedAt).ToString("yyyy-MM-dd HH:mm");
+    var about = new List<string>();
+    if (r.Vehicle is not null) about.Add(r.Vehicle);
+    if (Model.ShowBy && r.Driver is not null) about.Add(r.Driver);
+    if (r.CaptureId is int slip) about.Add("slip #" + slip);
+}
+<a class="tl-card tl-card-link p-2 d-flex gap-2 text-decoration-none @(Model.ShowBy && !r.Viewed && !r.Removed ? "tl-note-new" : "")" href="@Model.Href"
+   data-note="@r.Id" data-viewed="@(r.Viewed ? "true" : "false")">
+    @if (r.PhotoIds.Count > 0)
+    {
+        <span class="position-relative flex-shrink-0">
+            <img src="@("/files/note/" + r.PhotoIds[0] + "/thumb")" alt="" class="tl-note-thumb rounded" loading="lazy" />
+            @if (r.PhotoIds.Count > 1)
+            {
+                <span class="badge text-bg-dark position-absolute bottom-0 end-0">@("+" + (r.PhotoIds.Count - 1))</span>
+            }
+        </span>
+    }
+    else
+    {
+        <span class="tl-note-thumb tl-note-empty rounded flex-shrink-0">@Icons.Svg("chat-square-text")</span>
+    }
+    <span class="min-w-0 flex-grow-1">
+        <span class="d-flex flex-wrap align-items-center gap-1">
+            <span class="fw-semibold">@(r.Category ?? "Note")</span>
+            @if (Model.ShowBy && !r.Viewed && !r.Removed)
+            {
+                <span class="badge text-bg-warning" data-new>New</span>
+            }
+            @if (!Model.ShowBy && r.Viewed)
+            {
+                <span class="badge text-bg-light border" data-seen>Seen by the office</span>
+            }
+            @if (r.Removed)
+            {
+                <span class="badge text-bg-secondary">Removed</span>
+            }
+            <span class="small text-body-secondary ms-auto">@when</span>
+        </span>
+        @if (r.Preview is not null)
+        {
+            <span class="d-block small text-body text-break">@r.Preview</span>
+        }
+        <span class="d-block small text-body-secondary">
+            @if (Model.ShowBy)
+            {
+                @r.By
+            }
+            @if (about.Count > 0)
+            {
+                <span>@((Model.ShowBy ? " · " : "") + string.Join(" · ", about))</span>
+            }
+            @if (r.HasLocation)
+            {
+                <span>@Icons.Svg("geo-alt-fill")</span>
+            }
+        </span>
+    </span>
+</a>

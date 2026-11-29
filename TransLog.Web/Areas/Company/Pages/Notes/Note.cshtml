@@ -1,0 +1,43 @@
+@page "/company/notes/{id:int}"
+@model TransLog.Web.Areas.CompanyArea.Pages.Notes.NoteModel
+@{
+    var n = Model.Detail.Note;
+    ViewData["Title"] = "Note #" + n.Id;
+}
+
+<section class="tl-section pt-4">
+    <div class="container" style="max-width: 760px">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <a class="btn btn-sm btn-outline-secondary" href="/company/notes">&larr; Notes</a>
+            <h1 class="tl-h2 mb-0 ms-1 me-auto">@("Note #" + n.Id)</h1>
+        </div>
+
+        @if (TempData["Message"] is string message)
+        {
+            <div class="alert alert-success py-2">@message</div>
+        }
+
+        <partial name="_NoteBody" model="Model.Detail" />
+
+        <div class="d-flex flex-wrap gap-2">
+            @if (n.RemovedAt is null)
+            {
+                <form method="post" asp-page-handler="Unviewed" asp-route-id="@n.Id">
+                    <button type="submit" class="btn btn-outline-secondary" data-mark-unviewed>Mark as new again</button>
+                </form>
+            }
+            @if (Model.CanChange && n.RemovedAt is null)
+            {
+                <form method="post" asp-page-handler="Remove" asp-route-id="@n.Id" data-confirm="It moves to Removed and can be restored." data-confirm-title="Remove this note?" data-confirm-ok="Remove">
+                    <button type="submit" class="btn btn-outline-danger">@Icons.Svg("trash") Remove</button>
+                </form>
+            }
+            @if (Model.CanChange && n.RemovedAt is not null)
+            {
+                <form method="post" asp-page-handler="Restore" asp-route-id="@n.Id">
+                    <button type="submit" class="btn btn-outline-secondary" data-restore>@Icons.Svg("arrow-counterclockwise") Restore</button>
+                </form>
+            }
+        </div>
+    </div>
+</section>

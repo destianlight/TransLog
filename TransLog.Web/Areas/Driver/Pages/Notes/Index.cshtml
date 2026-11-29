@@ -1,0 +1,82 @@
+@page
+@model TransLog.Web.Areas.DriverArea.Pages.Notes.IndexModel
+@using TransLog.Web.Notes
+@{
+    ViewData["Title"] = "My notes";
+}
+
+@Html.AntiForgeryToken()
+<section class="tl-section pt-4">
+    <div class="container" style="max-width: 640px">
+        <div class="d-flex align-items-center gap-2 mb-3">
+            <h1 class="tl-h2 mb-0 me-auto">My notes</h1>
+            <a class="btn btn-tl" href="/driver/notes/new" data-add-note>@Icons.Svg("plus-lg") Add a note</a>
+        </div>
+
+        @if (TempData["Message"] is string message)
+        {
+            <div class="alert alert-success">@message</div>
+        }
+
+        @* Notes still on the phone (filled by the script below). *@
+        <div id="noteWaiting" class="tl-card p-3 mb-3" hidden>
+            <div class="fw-semibold mb-2">@Icons.Svg("hourglass-split") Waiting to send</div>
+            <ul class="list-unstyled small mb-0" id="noteWaitingList"></ul>
+        </div>
+
+        @if (Model.Rows.Count == 0)
+        {
+            <div class="tl-card text-body-secondary" data-no-notes>No notes yet. Use Add a note for damage, a problem on the road, or anything the office should know.</div>
+        }
+        <div class="d-flex flex-column gap-2">
+            @foreach (var r in Model.Rows)
+            {
+                var href = "/driver/notes/" + r.Id;
+                <partial name="_NoteRow" model="new NoteRowView(r, href, false)" />
+            }
+        </div>
+        @if (Model.HasMore)
+        {
+            <p class="mt-3"><a class="btn btn-outline-secondary" href="@("/driver/notes?take=" + (Model.Take + IndexModel.Step))">Show @IndexModel.Step more</a></p>
+        }
+    </div>
+</section>
+
+@section Scripts {
+    <script src="~/resources/page-note-queue.js" asp-append-version="true"></script>
+    <script>
+        (function () {
+            var box = document.getElementById('noteWaiting'), list = document.getElementById('noteWaitingList'), sentAny = false;
+            function line(item) {
+                var li = document.createElement('li');
+                li.className = 'd-flex align-items-center gap-2 mb-1';
+                var label = document.createElement('span');
+                label.className = 'flex-grow-1 text-truncate';
+                var photos = (item.photos || []).length;
+                label.textContent = (item.text ? item.text.slice(0, 60) : 'Note') + (photos ? ' · ' + photos + (photos === 1 ? ' photo' : ' photos') : '');
+                li.appendChild(label);
+                if (item.failed) {
+                    var why = document.createElement('span');
+                    why.className = 'text-danger';
+                    why.textContent = item.failed;
+                    li.appendChild(why);
+                    var drop = document.createElement('button');
+                    drop.type = 'button';
+                    drop.className = 'btn btn-sm btn-outline-danger';
+                    drop.textContent = 'Remove';
+                    drop.addEventListener('click', function () { TLNotes.remove(item.key); });
+                    li.appendChild(drop);
+                }
+                return li;
+            }
+            window.addEventListener('tlnotes', function (e) {
+                list.innerHTML = '';
+                e.detail.items.forEach(function (i) { list.appendChild(line(i)); });
+                box.hidden = e.detail.count === 0;
+            });
+            TLNotes.sendAll({ onSent: function () { sentAny = true; } }).then(function () {
+                if (sentAny) location.reload();
+            });
+        })();
+    </script>
+}

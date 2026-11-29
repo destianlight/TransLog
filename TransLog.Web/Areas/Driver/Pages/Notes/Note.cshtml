@@ -1,0 +1,22 @@
+@page "/driver/notes/{id:int}"
+@model TransLog.Web.Areas.DriverArea.Pages.Notes.NoteModel
+@{
+    ViewData["Title"] = "Note";
+    var n = Model.Detail.Note;
+}
+
+<section class="tl-section pt-4">
+    <div class="container" style="max-width: 640px">
+        <div class="d-flex align-items-center gap-2 mb-3">
+            <a class="btn btn-sm btn-outline-secondary" href="/driver/notes">&larr; My notes</a>
+            <h1 class="tl-h2 mb-0 ms-2">Note</h1>
+        </div>
+        <partial name="_NoteBody" model="Model.Detail" />
+        @if (n.RemovedAt is null)
+        {
+            <form method="post" asp-page-handler="Remove" asp-route-id="@n.Id" data-confirm="The office will no longer see it in the list." data-confirm-title="Remove this note?" data-confirm-ok="Remove">
+                <button type="submit" class="btn btn-outline-danger">@Icons.Svg("trash") Remove this note</button>
+            </form>
+        }
+    </div>
+</section>

@@ -1,0 +1,63 @@
+@model TransLog.Web.Notes.NoteDetail
+@* Part 9a: a note as shown on its page, for the driver (his own notes) and the office. *@
+@{
+    var n = Model.Note;
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    var slipHref = n.CaptureId is int slip ? (Model.ForDriver ? "/driver/slips/" : "/company/captures/") + slip : null;
+}
+<div class="tl-card p-3 mb-3" data-note-body="@n.Id">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <span class="badge text-bg-primary" data-note-category>@(Model.Category ?? "No category")</span>
+        <span class="small text-body-secondary">@AppCulture.ToSast(n.CreatedAt).ToString("yyyy-MM-dd HH:mm")</span>
+        @if (n.RemovedAt is DateTime removed)
+        {
+            <span class="badge text-bg-secondary" data-removed>@("Removed " + AppCulture.ToSast(removed).ToString("yyyy-MM-dd HH:mm") + (Model.RemovedBy is null ? "" : " by " + Model.RemovedBy))</span>
+        }
+    </div>
+    @if (n.Text is not null)
+    {
+        <p class="mb-3 tl-note-text" data-note-text>@n.Text</p>
+    }
+    <dl class="row small mb-0">
+        @if (!Model.ForDriver)
+        {
+            <dt class="col-4 fw-normal text-body-secondary">By</dt>
+            <dd class="col-8 mb-1">@Model.By</dd>
+        }
+        <dt class="col-4 fw-normal text-body-secondary">Vehicle</dt>
+        <dd class="col-8 mb-1">@(Model.Vehicle ?? "None")</dd>
+        @if (!Model.ForDriver)
+        {
+            <dt class="col-4 fw-normal text-body-secondary">Driver</dt>
+            <dd class="col-8 mb-1">@(Model.Driver ?? "None")</dd>
+        }
+        @if (slipHref is not null)
+        {
+            <dt class="col-4 fw-normal text-body-secondary">Slip</dt>
+            <dd class="col-8 mb-1"><a href="@slipHref" data-note-slip>@("Slip #" + n.CaptureId)</a></dd>
+        }
+        @if (n.Latitude is decimal lat && n.Longitude is decimal lng)
+        {
+            <dt class="col-4 fw-normal text-body-secondary">Place</dt>
+            <dd class="col-8 mb-1"><a href="@("https://www.google.com/maps?q=" + lat.ToString(inv) + "," + lng.ToString(inv))" target="_blank" rel="noopener" data-note-place>@Icons.Svg("geo-alt-fill") On the map</a>@(n.Accuracy is int acc ? " (±" + acc + " m)" : "")</dd>
+        }
+        <dt class="col-4 fw-normal text-body-secondary">Seen</dt>
+        <dd class="col-8 mb-1" data-note-seen>@(n.ViewedAt is DateTime seen ? (Model.ForDriver ? "Seen by the office on " : "") + AppCulture.ToSast(seen).ToString("yyyy-MM-dd HH:mm") + (Model.ForDriver || Model.ViewedBy is null ? "" : " by " + Model.ViewedBy) : "Not yet")</dd>
+    </dl>
+</div>
+
+@if (Model.Photos.Count > 0)
+{
+    <div class="row g-2 mb-3">
+        @foreach (var p in Model.Photos)
+        {
+            <div class="col-6 col-md-4">
+                <a href="@("/files/note/" + p.Id)" target="_blank" class="d-block tl-card p-1 text-decoration-none" data-note-photo="@p.Id">
+                    <img src="@("/files/note/" + p.Id + (p.HasThumb ? "/thumb" : ""))" alt="@(p.StepName ?? "Photo")" class="img-fluid rounded w-100 tl-note-photo" loading="lazy" />
+                    <span class="d-block small text-center text-body-secondary mt-1">@(p.StepName ?? "Photo")</span>
+                </a>
+            </div>
+        }
+    </div>
+    <p class="small text-body-secondary">Tap a photo to open it full size.</p>
+}

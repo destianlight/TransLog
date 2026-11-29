@@ -1,0 +1,113 @@
+@page
+@model TransLog.Web.Areas.CompanyArea.Pages.Notes.IndexModel
+@using TransLog.Web.Notes
+@{
+    ViewData["Title"] = "Notes";
+    string Chip(string key) => Model.Show == key ? "btn btn-sm btn-tl" : "btn btn-sm btn-outline-secondary";
+    var chipAll = Chip("all");
+    var chipNew = Chip("new");
+    var chipRemoved = Chip("removed");
+    var newLabel = Model.Unviewed == 0 ? "New" : "New (" + Model.Unviewed + ")";
+    var addHref = "/company/notes/new" + (Model.VehicleId is int nv ? "?vehicleId=" + nv : Model.DriverId is int nd ? "?driverId=" + nd : "");
+}
+
+<section class="tl-section pt-4">
+    <div class="container" style="max-width: 980px">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <h1 class="tl-h2 mb-0 me-auto">Notes</h1>
+            @if (Model.CanSetUp)
+            {
+                <a class="btn btn-outline-secondary" asp-page="/Notes/Setup">@Icons.Svg("tags") Note categories</a>
+            }
+            @if (Model.CanAdd)
+            {
+                <a class="btn btn-tl" href="@addHref" data-add-note>@Icons.Svg("plus-lg") Add a note</a>
+            }
+        </div>
+
+        @if (TempData["Message"] is string message)
+        {
+            <div class="alert alert-success">@message</div>
+        }
+
+        <div id="notesNew" class="alert alert-info py-2 small" hidden>
+            New notes arrived. <a href="/company/notes" class="alert-link">Show</a>
+        </div>
+
+        <div class="tl-filters mb-3">
+            <a class="@chipAll" asp-page="/Notes/Index" asp-all-route-data='Model.With(show: "all")'>All</a>
+            <a class="@chipNew" asp-page="/Notes/Index" asp-all-route-data='Model.With(show: "new")' data-chip-new>@newLabel</a>
+            <a class="@chipRemoved" asp-page="/Notes/Index" asp-all-route-data='Model.With(show: "removed")'>Removed</a>
+        </div>
+
+        <form method="get" class="row g-2 align-items-end mb-3">
+            @if (Model.Show != "all")
+            {
+                <input type="hidden" name="show" value="@Model.Show" />
+            }
+            <div class="col-sm-4">
+                <label class="form-label small mb-1" for="category">Category</label>
+                <select id="category" name="category" class="form-select form-select-sm" asp-items="Model.CategoryChoices" onchange="this.form.submit()">
+                    <option value="">All categories</option>
+                </select>
+            </div>
+            <div class="col-sm-4">
+                <label class="form-label small mb-1" for="vehicleId">Vehicle</label>
+                <select id="vehicleId" name="vehicleId" class="form-select form-select-sm" asp-items="Model.VehicleChoices" onchange="this.form.submit()">
+                    <option value="">All vehicles</option>
+                </select>
+            </div>
+            <div class="col-sm-4">
+                <label class="form-label small mb-1" for="driverId">Driver</label>
+                <select id="driverId" name="driverId" class="form-select form-select-sm" asp-items="Model.DriverChoices" onchange="this.form.submit()">
+                    <option value="">All drivers</option>
+                </select>
+            </div>
+            @if (Model.SlipId is int slip)
+            {
+                <input type="hidden" name="slip" value="@slip" />
+                <div class="col-12 small">@("Only notes about slip #" + slip) · <a href="/company/notes">Show all</a></div>
+            }
+            <noscript><div class="col-12"><button type="submit" class="btn btn-sm btn-outline-secondary">Filter</button></div></noscript>
+        </form>
+
+        @if (Model.Rows.Count == 0)
+        {
+            <div class="tl-card text-body-secondary" data-no-notes>@(Model.Filtered ? "No notes match these filters." : "No notes yet. Drivers add them from their phones; the office with Add a note.")</div>
+        }
+        <div class="d-flex flex-column gap-2" id="notesList">
+            @foreach (var r in Model.Rows)
+            {
+                var href = "/company/notes/" + r.Id;
+                <partial name="_NoteRow" model="new NoteRowView(r, href, true)" />
+            }
+        </div>
+
+        @if (Model.PageNo > 1 || Model.HasNext)
+        {
+            <div class="d-flex gap-2 mt-3">
+                @if (Model.PageNo > 1)
+                {
+                    <a class="btn btn-outline-secondary" asp-page="/Notes/Index" asp-all-route-data="Model.With(page: Model.PageNo - 1)">&larr; Newer</a>
+                }
+                @if (Model.HasNext)
+                {
+                    <a class="btn btn-outline-secondary ms-auto" asp-page="/Notes/Index" asp-all-route-data="Model.With(page: Model.PageNo + 1)">Older &rarr;</a>
+                }
+            </div>
+        }
+    </div>
+</section>
+
+@section Scripts {
+    <script src="~/resources/lib-signalr.min.js" asp-append-version="true"></script>
+    <script>
+        (function () {
+            if (!window.signalR) return;
+            var box = document.getElementById('notesNew');
+            var c = new signalR.HubConnectionBuilder().withUrl('/hubs/captures').withAutomaticReconnect().build();
+            c.on('note', function () { box.hidden = false; });
+            c.start().catch(function () { });
+        })();
+    </script>
+}

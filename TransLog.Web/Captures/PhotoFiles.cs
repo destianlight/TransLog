@@ -27,6 +27,43 @@ public static class PhotoFiles
             SendDriverAsync(id, thumb: false, ctx, db, files)).RequireAuthorization();
         app.MapGet("/files/driver/{id:int}/thumb", (int id, HttpContext ctx, AppDbContext db, IFileStore files) =>
             SendDriverAsync(id, thumb: true, ctx, db, files)).RequireAuthorization();
+
+        // Part 9a: note photos (later voice and video): the writer himself (a driver sees only his own notes) and every
+        // office user of the company. Range requests are allowed so voice and video can be played from any point.
+        app.MapGet("/files/note/{id:int}", (int id, HttpContext ctx, AppDbContext db, IFileStore files) =>
+            SendNoteAsync(id, thumb: false, ctx, db, files)).RequireAuthorization();
+        app.MapGet("/files/note/{id:int}/thumb", (int id, HttpContext ctx, AppDbContext db, IFileStore files) =>
+            SendNoteAsync(id, thumb: true, ctx, db, files)).RequireAuthorization();
+    }
+
+    private static async Task<IResult> SendNoteAsync(int attachmentId, bool thumb, HttpContext ctx, AppDbContext db, IFileStore files)
+    {
+        var user = ctx.User;
+        if (user.GetCompanyId() is null)
+            return Results.NotFound();
+
+        // The tenant filter keeps this inside the user's own company.
+        var attachments = db.NoteAttachments.AsNoTracking().Where(a => a.Id == attachmentId);
+        if (user.IsInRole(Roles.Driver))
+        {
+            var userId = user.GetUserId();
+            attachments = attachments.Where(a => a.Note!.CreatedByUserId == userId);
+        }
+        else if (!Roles.Company.Any(user.IsInRole))
+        {
+            return Results.NotFound();
+        }
+
+        var file = await attachments.Select(a => new { a.FilePath, a.ThumbPath, a.ContentType }).FirstOrDefaultAsync();
+        if (file is null)
+            return Results.NotFound();
+        var useThumb = thumb && file.ThumbPath is not null;
+        var stream = files.OpenRead(useThumb ? file.ThumbPath! : file.FilePath);
+        if (stream is null)
+            return Results.NotFound();
+        ctx.Response.Headers.CacheControl = "private, max-age=604800, immutable";
+        ctx.Response.Headers.XContentTypeOptions = "nosniff";
+        return Results.File(stream, useThumb ? "image/jpeg" : file.ContentType, enableRangeProcessing: true);
     }
 
     private static async Task<IResult> SendDriverAsync(int driverId, bool thumb, HttpContext ctx, AppDbContext db, IFileStore files)

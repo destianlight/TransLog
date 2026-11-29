@@ -23,6 +23,9 @@ public class IndexModel(AppDbContext db) : PageModel
     /// <summary>Part 6a: slips being checked.</summary>
     public int ToCheck { get; private set; }
 
+    /// <summary>Part 9a: notes no office user has opened yet.</summary>
+    public int NewNotes { get; private set; }
+
     public async Task<IActionResult> OnGetAsync()
     {
         if (User.GetCompanyId() is not int companyId || await db.Companies.FindAsync(companyId) is not { } company)
@@ -30,6 +33,7 @@ public class IndexModel(AppDbContext db) : PageModel
 
         CompanyName = company.Name;
         ToCheck = await db.Captures.CountAsync(c => c.Status == CaptureStatus.NeedsReview);
+        NewNotes = await db.Notes.CountAsync(n => n.ViewedAt == null && n.RemovedAt == null);
         return Page();
     }
 }

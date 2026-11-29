@@ -78,6 +78,14 @@
                     </a>
                 </div>
             }
+            @* Part 9a: notes from drivers and the office; new ones counted. *@
+            <div class="col-md-4">
+                <a class="tl-card tl-card-link d-block h-100" href="/company/notes" data-notes>
+                    <svg class="tl-icon" aria-hidden="true"><use href="@(Icons.Sprite)#chat-square-text"></use></svg>
+                    <h2 class="h6 mt-2">@(Model.NewNotes == 0 ? "Notes" : "Notes (" + Model.NewNotes + " new)")</h2>
+                    <p class="small text-body-secondary mb-0">Damage, problems on the road and anything else drivers and the office note down, with photos and the place.</p>
+                </a>
+            </div>
             @* Part 8b3: the dashboard, this month against last month. *@
             <div class="col-md-4">
                 <a class="tl-card tl-card-link d-block h-100" asp-page="/Reports/Dashboard" data-dashboard>

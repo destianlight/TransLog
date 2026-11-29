@@ -49,6 +49,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
 
     public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
 
+    // Part 9a: notes.
+    public DbSet<Note> Notes => Set<Note>();
+
+    public DbSet<NoteAttachment> NoteAttachments => Set<NoteAttachment>();
+
+    public DbSet<NoteCategory> NoteCategories => Set<NoteCategory>();
+
+    public DbSet<NoteStep> NoteSteps => Set<NoteStep>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
@@ -212,6 +221,76 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
             e.HasIndex(x => new { x.CompanyId, x.TypeKey });
         });
 
+        // ---- Notes (Part 9a) ----
+        // Like captures: a note can only point at a vehicle, driver, slip and category of its own company.
+        b.Entity<NoteCategory>(e =>
+        {
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasAlternateKey(x => new { x.CompanyId, x.Id });
+            e.HasIndex(x => new { x.CompanyId, x.Name }).IsUnique();
+        });
+
+        b.Entity<NoteStep>(e =>
+        {
+            e.HasOne(x => x.Category)
+                .WithMany(c => c.Steps)
+                .HasForeignKey(x => new { x.CompanyId, x.CategoryId })
+                .HasPrincipalKey(c => new { c.CompanyId, c.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.CompanyId, x.CategoryId });
+        });
+
+        b.Entity<Note>(e =>
+        {
+            e.HasOne<Company>().WithMany().HasForeignKey(n => n.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasAlternateKey(n => new { n.CompanyId, n.Id });
+            e.HasOne(n => n.Category)
+                .WithMany()
+                .HasForeignKey(n => new { n.CompanyId, n.CategoryId })
+                .HasPrincipalKey(c => new { c.CompanyId, c.Id })
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(n => n.Vehicle)
+                .WithMany()
+                .HasForeignKey(n => new { n.CompanyId, n.VehicleId })
+                .HasPrincipalKey(v => new { v.CompanyId, v.Id })
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(n => n.Driver)
+                .WithMany()
+                .HasForeignKey(n => new { n.CompanyId, n.DriverId })
+                .HasPrincipalKey(d => new { d.CompanyId, d.Id })
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(n => n.Capture)
+                .WithMany()
+                .HasForeignKey(n => new { n.CompanyId, n.CaptureId })
+                .HasPrincipalKey(c => new { c.CompanyId, c.Id })
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<AppUser>().WithMany().HasForeignKey(n => n.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(n => n.Latitude).HasPrecision(9, 6);
+            e.Property(n => n.Longitude).HasPrecision(9, 6);
+            e.HasIndex(n => new { n.CompanyId, n.ClientKey }).IsUnique();
+            e.HasIndex(n => new { n.CompanyId, n.CreatedAt });
+            e.HasIndex(n => new { n.CompanyId, n.VehicleId, n.CreatedAt });
+            e.HasIndex(n => new { n.CompanyId, n.DriverId, n.CreatedAt });
+            e.HasIndex(n => new { n.CompanyId, n.CaptureId });
+            e.HasIndex(n => new { n.CompanyId, n.CreatedByUserId, n.CreatedAt });
+            e.HasIndex(n => new { n.CompanyId, n.ViewedAt });
+        });
+
+        b.Entity<NoteAttachment>(e =>
+        {
+            e.HasOne(a => a.Note)
+                .WithMany(n => n.Attachments)
+                .HasForeignKey(a => new { a.CompanyId, a.NoteId })
+                .HasPrincipalKey(n => new { n.CompanyId, n.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.Property(a => a.Sha256).IsFixedLength().IsUnicode(false);
+            e.HasIndex(a => new { a.CompanyId, a.NoteId });
+        });
+
         // ---- AI prompts and capture types (Part 5a1) ----
         // Platform tables managed by SysAdmins: no tenant filter. Only one Global entry per key (the database checks it too).
         b.Entity<CaptureType>(e =>
@@ -277,6 +356,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
         b.Entity<CaptureEdit>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
         b.Entity<CaptureFlag>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
         b.Entity<PhotoCheck>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
+        b.Entity<Note>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId); // Part 9a
+        b.Entity<NoteAttachment>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
+        b.Entity<NoteCategory>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
+        b.Entity<NoteStep>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
     }
 }
 

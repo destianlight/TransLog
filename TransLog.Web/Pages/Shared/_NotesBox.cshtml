@@ -1,0 +1,58 @@
+@model TransLog.Web.Notes.NotesBoxQuery
+@using TransLog.Web.Notes
+@using Microsoft.EntityFrameworkCore
+@inject NoteService NoteService
+@* Part 9a: the latest notes about a vehicle, driver or slip, with Add a note. A driver sees only his own notes. *@
+@{
+    var forDriver = User.IsInRole(Roles.Driver);
+    var query = NoteService.Visible(User).Where(n => n.RemovedAt == null);
+    var args = new List<string>();
+    if (Model.VehicleId is int v)
+    {
+        query = query.Where(n => n.VehicleId == v);
+        args.Add("vehicleId=" + v);
+    }
+    if (Model.DriverId is int d)
+    {
+        query = query.Where(n => n.DriverId == d);
+        args.Add("driverId=" + d);
+    }
+    if (Model.CaptureId is int c)
+    {
+        query = query.Where(n => n.CaptureId == c);
+        args.Add("captureId=" + c);
+    }
+    var total = await query.CountAsync();
+    var rows = await NoteService.RowsAsync(query.OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id).Take(5));
+    var canAdd = forDriver || NoteService.OfficeMayChange(User);
+    var addHref = (forDriver ? "/driver/notes/new" : "/company/notes/new") + (args.Count == 0 ? "" : "?" + string.Join("&", args));
+    var allHref = forDriver ? "/driver/notes" : "/company/notes" + (args.Count == 0 ? "" : "?" + string.Join("&", args).Replace("captureId=", "slip="));
+    var basePath = forDriver ? "/driver/notes/" : "/company/notes/";
+}
+<div class="tl-card p-3 mb-3" data-notes-box>
+    <div class="d-flex align-items-center gap-2 mb-2">
+        <h2 class="h6 mb-0 me-auto">@Icons.Svg("chat-square-text") @(total == 0 ? "Notes" : "Notes (" + total + ")")</h2>
+        @if (canAdd)
+        {
+            <a class="btn btn-sm btn-tl" href="@addHref" data-add-note>@Icons.Svg("plus-lg") Add a note</a>
+        }
+    </div>
+    @if (total == 0)
+    {
+        <p class="small text-body-secondary mb-0">No notes yet.</p>
+    }
+    else
+    {
+        <div class="d-flex flex-column gap-2">
+            @foreach (var r in rows)
+            {
+                var href = basePath + r.Id;
+                <partial name="_NoteRow" model="new NoteRowView(r, href, !forDriver)" />
+            }
+        </div>
+        @if (total > rows.Count)
+        {
+            <p class="small mt-2 mb-0"><a href="@allHref">@("All " + total + " notes")</a></p>
+        }
+    }
+</div>

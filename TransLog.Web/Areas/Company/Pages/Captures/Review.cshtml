@@ -376,6 +376,9 @@
                         </ul>
                     </details>
                 }
+
+                @* Part 9a: notes about this slip. *@
+                <partial name="_NotesBox" model="new TransLog.Web.Notes.NotesBoxQuery(CaptureId: s.Id)" />
             </div>
         </div>
     </div>

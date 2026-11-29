@@ -107,8 +107,15 @@
                                 <li class="nav-item"><a class="nav-link tl-navlink @OnExact("/driver")" asp-area="Driver" asp-page="/Index">@Icons.Svg("house") Home</a></li>
                                 <li class="nav-item"><a class="nav-link tl-navlink @On("/driver/capture")" asp-area="Driver" asp-page="/Capture">@Icons.Svg("camera") Photograph</a></li>
                                 <li class="nav-item"><a class="nav-link tl-navlink @On("/driver/slips")" asp-area="Driver" asp-page="/Slips">@Icons.Svg("images") My slips</a></li>
-                                <li class="nav-item"><a class="nav-link tl-navlink @On("/driver/fuel")" asp-area="Driver" asp-page="/Fuel">@Icons.Svg("fuel-pump") My fuel</a></li>
-                                <li class="nav-item"><a class="nav-link tl-navlink @On("/driver/expenses")" asp-area="Driver" asp-page="/Expenses">@Icons.Svg("cash-coin") My expenses</a></li>
+                                @* Part 9a: notes; My fuel and My expenses grouped so the top row stays short. *@
+                                <li class="nav-item"><a class="nav-link tl-navlink @On("/driver/notes")" href="/driver/notes">@Icons.Svg("chat-square-text") Notes</a></li>
+                                <li class="nav-item dropdown">
+                                    <a class="nav-link tl-navlink dropdown-toggle @On("/driver/fuel") @On("/driver/expenses")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">@Icons.Svg("bar-chart-line") My reports</a>
+                                    <ul class="dropdown-menu dropdown-menu-end">
+                                        <li><a class="dropdown-item tl-navlink @On("/driver/fuel")" asp-area="Driver" asp-page="/Fuel">@Icons.Svg("fuel-pump") My fuel</a></li>
+                                        <li><a class="dropdown-item tl-navlink @On("/driver/expenses")" asp-area="Driver" asp-page="/Expenses">@Icons.Svg("cash-coin") My expenses</a></li>
+                                    </ul>
+                                </li>
                                 <li class="nav-item"><a class="nav-link tl-navlink @On("/driver/myvehicle")" asp-area="Driver" asp-page="/MyVehicle">@Icons.Svg("truck-front") My vehicle</a></li>
                             }
                             else if (User.GetCompanyId() is not null)
@@ -116,7 +123,7 @@
                                 var fleetAdmin = User.IsInRole(Roles.Owner) || User.IsInRole(Roles.Admin);
                                 var canCapture = fleetAdmin || User.IsInRole(Roles.Capturer);
                                 var fleetOn = On("/company/drivers") + On("/company/vehicles") + On("/company/links");
-                                var companyOn = On("/company/users") + On("/company/settings") + On("/company/activity") + On("/company/photochecks");
+                                var companyOn = On("/company/users") + On("/company/settings") + On("/company/activity") + On("/company/photochecks") + On("/company/notes/setup");
                                 <li class="nav-item"><a class="nav-link tl-navlink @OnExact("/company")" asp-area="Company" asp-page="/Index">@Icons.Svg("house") Home</a></li>
                                 @* 6b fix 2: one group for slips ("Capture" and "Captures" side by side were confusing). *@
                                 var slipsOn = On("/company/capture") + On("/company/captures");
@@ -146,6 +153,9 @@
                                         <li><a class="dropdown-item tl-navlink @On("/company/reports/expenses")" asp-area="Company" asp-page="/Reports/Expenses">@Icons.Svg("receipt") Expenses</a></li>
                                     </ul>
                                 </li>
+                                @* Part 9a: notes, for every office role (Note categories lights up the Company group). *@
+                                var notesOn = On("/company/notes").Length > 0 && On("/company/notes/setup").Length == 0 ? "active" : "";
+                                <li class="nav-item"><a class="nav-link tl-navlink @notesOn" href="/company/notes">@Icons.Svg("chat-square-text") Notes</a></li>
                                 if (fleetAdmin)
                                 {
                                     <li class="nav-item dropdown">
@@ -168,6 +178,7 @@
                                                 <li><a class="dropdown-item tl-navlink @On("/company/settings")" asp-area="Company" asp-page="/Settings">@Icons.Svg("gear") Settings</a></li>
                                             }
                                             <li><a class="dropdown-item tl-navlink @On("/company/photochecks")" asp-area="Company" asp-page="/PhotoChecks">@Icons.Svg("camera") Photo checks</a></li>
+                                            <li><a class="dropdown-item tl-navlink @On("/company/notes/setup")" href="/company/notes/setup">@Icons.Svg("tags") Note categories</a></li>
                                             <li><a class="dropdown-item tl-navlink @On("/company/activity")" asp-area="Company" asp-page="/Activity">@Icons.Svg("list-check") Activity</a></li>
                                         </ul>
                                     </li>

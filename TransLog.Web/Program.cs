@@ -119,6 +119,9 @@ builder.Services.AddRazorPages(o =>
     o.Conventions.AuthorizeAreaFolder("Company", "/Links", Policies.CompanyAdmin);
     // Office capture (Part 4b): the Owner, Admins and Capturers add photos; every office role sees the Captures list.
     o.Conventions.AuthorizeAreaPage("Company", "/Capture", Policies.CompanyCapture);
+    // Part 9a: every office role reads notes; Owner, Admin and Capturer add them; Owner and Admin set up the categories.
+    o.Conventions.AuthorizeAreaPage("Company", "/Notes/New", Policies.CompanyCapture);
+    o.Conventions.AuthorizeAreaPage("Company", "/Notes/Setup", Policies.CompanyAdmin);
 });
 builder.Services.AddRouting(o => o.LowercaseUrls = true);
 builder.Services.AddHttpContextAccessor();
@@ -165,6 +168,9 @@ builder.Services.AddScoped<CategorySuggestions>(); // Part 7a
 builder.Services.AddScoped<TransLog.Web.Reporting.FuelReports>(); // Part 8a
 builder.Services.AddScoped<TransLog.Web.Reporting.SpendReports>(); // Part 8b
 builder.Services.AddScoped<TransLog.Web.Reporting.DashboardReports>(); // Part 8b3
+// Part 9a: notes (text, photos, location) and the company's note categories with their photo plans.
+builder.Services.AddScoped<TransLog.Web.Notes.NoteService>();
+builder.Services.AddScoped<TransLog.Web.Notes.NoteSetup>();
 // Part 5d1: USD/ZAR from Frankfurter, else the ECB daily file (Platform settings "Get rate" and the daily update).
 builder.Services.AddHttpClient(TransLog.Web.Ai.HttpRateFetcher.HttpName, c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<TransLog.Web.Ai.IRateFetcher, TransLog.Web.Ai.HttpRateFetcher>();

@@ -1,0 +1,20 @@
+@page
+@model TransLog.Web.Areas.CompanyArea.Pages.Notes.NewModel
+@{
+    ViewData["Title"] = "Add a note";
+}
+
+<section class="tl-section pt-4">
+    <div class="container" style="max-width: 680px">
+        <div class="d-flex align-items-center gap-2 mb-3">
+            <a class="btn btn-sm btn-outline-secondary" href="/company/notes">&larr; Notes</a>
+            <h1 class="tl-h2 mb-0 ms-2">Add a note</h1>
+        </div>
+        <partial name="_NoteForm" model="Model.Form" />
+    </div>
+</section>
+
+@section Scripts {
+    <script src="~/resources/page-note-queue.js" asp-append-version="true"></script>
+    <script src="~/resources/page-note-form.js" asp-append-version="true"></script>
+}

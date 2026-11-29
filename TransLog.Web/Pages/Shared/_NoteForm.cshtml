@@ -1,0 +1,73 @@
+@model TransLog.Web.Notes.NoteFormView
+@using TransLog.Web.Notes
+@* Part 9a: the note form for drivers and the office. Everything is optional: nothing here blocks sending, except an
+   empty note. page-note-form.js shrinks the photos, keeps a draft on the device and sends (driver: via the phone's
+   waiting list, page-note-queue.js; office: at once). *@
+@Html.AntiForgeryToken()
+<div id="noteForm" class="d-flex flex-column gap-3" data-mode="@Model.Mode" data-send-url="@Model.SendUrl" data-done-url="@Model.DoneUrl"
+     data-sprite="@Icons.Sprite" data-max-photos="@NoteRules.MaxPhotos">
+    <div id="noteDraft" class="alert alert-info py-2 small mb-0" hidden>
+        We kept the note you started. <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="noteFresh">Start a new one</button>
+    </div>
+
+    <div class="tl-card p-3">
+        <label class="form-label fw-semibold" for="noteCategory">Category</label>
+        <select id="noteCategory" class="form-select">
+            <option value="">No category (just a note)</option>
+            @foreach (var c in Model.Categories)
+            {
+                <option value="@c.Id" selected="@(c.Id == Model.CategoryId)">@c.Name</option>
+            }
+        </select>
+        <div id="noteSteps" class="mt-3 d-flex flex-column gap-2"></div>
+    </div>
+
+    <div class="tl-card p-3">
+        <label class="form-label fw-semibold" for="noteText">Note</label>
+        <textarea id="noteText" class="form-control" rows="4" maxlength="@NoteRules.MaxText"
+                  placeholder="What happened, what you saw, what needs attention"></textarea>
+    </div>
+
+    <div class="tl-card p-3">
+        <div class="fw-semibold mb-2">Photos</div>
+        <div id="noteExtras" class="d-flex flex-wrap gap-2 mb-2"></div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-secondary" data-take="extra">@Icons.Svg("camera") Take a photo</button>
+            <button type="button" class="btn btn-outline-secondary" data-pick="extra">@Icons.Svg("images") From gallery</button>
+        </div>
+        <div class="small text-body-secondary mt-2" id="noteCount"></div>
+    </div>
+
+    <div class="tl-card p-3">
+        <label class="form-label fw-semibold" for="noteVehicle">Vehicle</label>
+        <select id="noteVehicle" class="form-select" asp-items="Model.Vehicles">
+            <option value="">No vehicle</option>
+        </select>
+        @if (Model.Drivers is not null)
+        {
+            <label class="form-label fw-semibold mt-3" for="noteDriver">Driver</label>
+            <select id="noteDriver" class="form-select" asp-items="Model.Drivers">
+                <option value="">No driver</option>
+            </select>
+        }
+        @if (Model.CaptureId is int slipId)
+        {
+            <input type="hidden" id="noteCapture" value="@slipId" />
+            <div class="small mt-3" data-note-slip="@slipId">@Icons.Svg("images") @(Model.CaptureText ?? "About slip #" + slipId)</div>
+        }
+        @if (Model.IsDriver)
+        {
+            <div class="small text-body-secondary mt-3" id="noteWhere">@Icons.Svg("geo-alt-fill") Looking for your location…</div>
+        }
+    </div>
+
+    <div id="noteError" class="alert alert-danger mb-0" hidden></div>
+    <div class="d-grid">
+        <button type="button" id="noteSend" class="btn btn-tl btn-lg">@Icons.Svg("cloud-arrow-up") Send note</button>
+    </div>
+
+    @* Hidden pickers: the phone's camera and the gallery. *@
+    <input type="file" id="noteCamera" accept="image/*" capture="environment" hidden />
+    <input type="file" id="noteGallery" accept="image/*" multiple hidden />
+    <script type="application/json" id="notePlans">@Html.Raw(NoteSetup.PlansJson(Model.Categories))</script>
+</div>

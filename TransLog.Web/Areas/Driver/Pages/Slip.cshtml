@@ -204,6 +204,9 @@
                 <p class="mb-2"><a class="btn btn-outline-secondary" href="@("/driver/capture?retake=" + s.Id)" data-retake-button>@Icons.Svg("camera") Photograph it again</a></p>
             }
 
+            @* Part 9a: the driver's notes about this slip. *@
+            <partial name="_NotesBox" model="new TransLog.Web.Notes.NotesBoxQuery(CaptureId: s.Id)" />
+
             if (Model.CanRemove)
             {
                 <form method="post" asp-page-handler="Remove" asp-route-id="@s.Id" data-confirm="Use this for a wrong photo or a slip sent twice." data-confirm-title="Remove this slip?" data-confirm-ok="Remove">

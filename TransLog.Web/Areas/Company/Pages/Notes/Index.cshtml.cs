@@ -1,0 +1,111 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using TransLog.Web.Data;
+using TransLog.Web.Notes;
+using TransLog.Web.Security;
+
+namespace TransLog.Web.Areas.CompanyArea.Pages.Notes;
+
+/// <summary>
+/// Part 9a: the company's notes for every office role. New (unviewed) notes first, then newest first; 25 per page.
+/// Chips All / New / Removed; filters category, vehicle, driver and slip. A live message shows "New notes · Show".
+/// </summary>
+public class IndexModel(NoteService notes, NoteSetup setup) : PageModel
+{
+    public const int PageSize = 25;
+
+    public List<NoteRow> Rows { get; private set; } = new();
+
+    public string Show { get; private set; } = "all";
+
+    public int? CategoryId { get; private set; }
+
+    public int? VehicleId { get; private set; }
+
+    public int? DriverId { get; private set; }
+
+    public int? SlipId { get; private set; }
+
+    public int PageNo { get; private set; } = 1;
+
+    public bool HasNext { get; private set; }
+
+    public int Unviewed { get; private set; }
+
+    public List<SelectListItem> CategoryChoices { get; private set; } = new();
+
+    public List<SelectListItem> VehicleChoices { get; private set; } = new();
+
+    public List<SelectListItem> DriverChoices { get; private set; } = new();
+
+    public bool CanAdd => NoteService.OfficeMayChange(User);
+
+    public bool CanSetUp => User.IsInRole(Roles.Owner) || User.IsInRole(Roles.Admin);
+
+    public bool Filtered => Show != "all" || CategoryId is not null || VehicleId is not null || DriverId is not null || SlipId is not null;
+
+    public async Task OnGetAsync(string? show, int? category, int? vehicleId, int? driverId, int? slip, int p = 1)
+    {
+        Show = show is "new" or "removed" ? show : "all";
+        CategoryId = category is > 0 ? category : null;
+        VehicleId = vehicleId is > 0 ? vehicleId : null;
+        DriverId = driverId is > 0 ? driverId : null;
+        SlipId = slip is > 0 ? slip : null;
+        PageNo = Math.Clamp(p, 1, 10_000);
+
+        var query = notes.Visible(User);
+        query = Show switch
+        {
+            "new" => query.Where(n => n.RemovedAt == null && n.ViewedAt == null),
+            "removed" => query.Where(n => n.RemovedAt != null),
+            _ => query.Where(n => n.RemovedAt == null),
+        };
+        if (CategoryId is int c)
+            query = query.Where(n => n.CategoryId == c);
+        if (VehicleId is int v)
+            query = query.Where(n => n.VehicleId == v);
+        if (DriverId is int d)
+            query = query.Where(n => n.DriverId == d);
+        if (SlipId is int s)
+            query = query.Where(n => n.CaptureId == s);
+
+        Rows = await notes.RowsAsync(query
+            .OrderBy(n => n.ViewedAt == null ? 0 : 1).ThenByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id)
+            .Skip((PageNo - 1) * PageSize)
+            .Take(PageSize + 1));
+        HasNext = Rows.Count > PageSize;
+        if (HasNext)
+            Rows.RemoveAt(Rows.Count - 1);
+
+        Unviewed = await notes.UnviewedAsync();
+        if (User.GetCompanyId() is int companyId)
+            await setup.EnsureDefaultsAsync(companyId);
+        CategoryChoices = (await setup.CategoriesAsync(activeOnly: false))
+            .Select(x => new SelectListItem(x.IsActive ? x.Name : x.Name + " (off)", x.Id.ToString(CultureInfo.InvariantCulture), x.Id == CategoryId))
+            .ToList();
+        VehicleChoices = await notes.VehicleChoicesAsync(VehicleId);
+        DriverChoices = await notes.DriverChoicesAsync(DriverId);
+    }
+
+    /// <summary>The filters as query values, with one changed.</summary>
+    public Dictionary<string, string> With(string? show = null, int? page = null)
+    {
+        var values = new Dictionary<string, string>();
+        var sh = show ?? Show;
+        if (sh != "all")
+            values["show"] = sh;
+        if (CategoryId is int c)
+            values["category"] = c.ToString(CultureInfo.InvariantCulture);
+        if (VehicleId is int v)
+            values["vehicleId"] = v.ToString(CultureInfo.InvariantCulture);
+        if (DriverId is int d)
+            values["driverId"] = d.ToString(CultureInfo.InvariantCulture);
+        if (SlipId is int s)
+            values["slip"] = s.ToString(CultureInfo.InvariantCulture);
+        var pg = page ?? (show is null ? PageNo : 1);
+        if (pg > 1)
+            values["p"] = pg.ToString(CultureInfo.InvariantCulture);
+        return values;
+    }
+}

@@ -1,0 +1,171 @@
+// Notes waiting to send (Part 9a). Like the slip queue (page-capture-queue.js): every note a driver makes is saved on the
+// phone (IndexedDB) first and sent when there is signal: when it is added, when the signal comes back, every 30 seconds
+// while notes wait, and whenever the Driver home or My notes opens. Each note carries a key made on the phone, so a
+// note sent twice is stored once. Also keeps the draft of the note being written (photos included), so a note survives
+// the phone closing the browser while its camera is open.
+//
+// Pages listen for the "tlnotes" event (detail: { count, items }).
+(function () {
+    'use strict';
+
+    var DB_NAME = 'translog-notes', QUEUE = 'queue', DRAFT = 'draft', SEND_URL = '/driver/notes/new?handler=Send';
+    var dbPromise = null, sending = false;
+
+    function openDb() {
+        if (!dbPromise) {
+            dbPromise = new Promise(function (resolve, reject) {
+                var req = indexedDB.open(DB_NAME, 1);
+                req.onupgradeneeded = function () {
+                    req.result.createObjectStore(QUEUE, { keyPath: 'key' });
+                    req.result.createObjectStore(DRAFT, { keyPath: 'id' });
+                };
+                req.onsuccess = function () { resolve(req.result); };
+                req.onerror = function () { reject(req.error); };
+            });
+        }
+        return dbPromise;
+    }
+
+    function tx(storeName, mode, work) {
+        return openDb().then(function (db) {
+            return new Promise(function (resolve, reject) {
+                var t = db.transaction(storeName, mode), store = t.objectStore(storeName), result;
+                var r = work(store);
+                if (r) r.onsuccess = function () { result = r.result; };
+                t.oncomplete = function () { resolve(result); };
+                t.onerror = function () { reject(t.error); };
+                t.onabort = function () { reject(t.error); };
+            });
+        });
+    }
+
+    function all() {
+        return tx(QUEUE, 'readonly', function (s) { return s.getAll(); }).then(function (items) {
+            return (items || []).sort(function (a, b) { return a.createdAt - b.createdAt; });
+        });
+    }
+    function put(item) { return tx(QUEUE, 'readwrite', function (s) { return s.put(item); }); }
+    function remove(key) { return tx(QUEUE, 'readwrite', function (s) { return s.delete(key); }).then(notify); }
+
+    function notify() {
+        return all().then(function (items) {
+            window.dispatchEvent(new CustomEvent('tlnotes', { detail: { count: items.length, items: items } }));
+            return items.length;
+        }).catch(function () { return 0; });
+    }
+
+    function token() {
+        var input = document.querySelector('input[name="__RequestVerificationToken"]');
+        return input ? input.value : '';
+    }
+
+    function failure(message, permanent) {
+        var e = new Error(message);
+        e.permanent = permanent;
+        return e;
+    }
+
+    // The form fields NoteUpload.ReadAsync reads. Numbers with ".".
+    function formData(item) {
+        var fd = new FormData();
+        fd.append('clientKey', item.key);
+        fd.append('createdAt', String(item.createdAt));
+        if (item.categoryId) fd.append('categoryId', String(item.categoryId));
+        if (item.text) fd.append('text', item.text);
+        if (item.vehicleId) fd.append('vehicleId', String(item.vehicleId));
+        if (item.driverId) fd.append('driverId', String(item.driverId));
+        if (item.captureId) fd.append('captureId', String(item.captureId));
+        if (item.lat != null) {
+            fd.append('lat', String(item.lat));
+            fd.append('lng', String(item.lng));
+            fd.append('acc', String(Math.round(item.acc || 0)));
+            fd.append('locAt', String(item.locAt || 0));
+        }
+        (item.photos || []).forEach(function (p, i) {
+            fd.append('photo_' + i, p.photo, 'photo.jpg');
+            if (p.thumb) fd.append('thumb_' + i, p.thumb, 'thumb.jpg');
+            if (p.stepId) fd.append('step_' + i, String(p.stepId));
+        });
+        return fd;
+    }
+
+    // Posts one note. Resolves with the answer; rejects with .permanent = true when the server refused the note itself.
+    function post(url, item, onProgress) {
+        return new Promise(function (resolve, reject) {
+            var x = new XMLHttpRequest();
+            x.open('POST', url);
+            x.setRequestHeader('RequestVerificationToken', token());
+            x.timeout = 180000;
+            if (onProgress) x.upload.onprogress = function (e) { if (e.lengthComputable) onProgress(Math.round(e.loaded * 100 / e.total)); };
+            x.onload = function () {
+                var type = x.getResponseHeader('content-type') || '', json = null;
+                if (type.indexOf('json') >= 0) { try { json = JSON.parse(x.responseText); } catch (e) { json = null; } }
+                if (x.status === 200 && json && json.ok) resolve(json);
+                else if (x.status === 400 && json && json.error) reject(failure(json.error, true));
+                else if ((x.responseURL || '').indexOf('/login') >= 0) reject(failure('Log in again to send your notes.', false));
+                else reject(failure('The server did not take the note (' + x.status + '). It will try again.', false));
+            };
+            x.onerror = function () { reject(failure('No signal. The note will send later.', false)); };
+            x.ontimeout = function () { reject(failure('No signal. The note will send later.', false)); };
+            x.send(formData(item));
+        });
+    }
+
+    // Sends every waiting note, oldest first; stops at the first one that cannot go now (no signal).
+    function sendAll(hooks) {
+        hooks = hooks || {};
+        if (sending || !navigator.onLine) return notify();
+        sending = true;
+        return all().then(function (items) {
+            var chain = Promise.resolve(), stop = false;
+            items.forEach(function (item) {
+                chain = chain.then(function () {
+                    if (stop || item.failed) return;
+                    if (hooks.onStart) hooks.onStart(item);
+                    return post(SEND_URL, item, hooks.onProgress && function (p) { hooks.onProgress(item, p); })
+                        .then(function (answer) {
+                            return remove(item.key).then(function () { if (hooks.onSent) hooks.onSent(item, answer); });
+                        }, function (e) {
+                            if (e.permanent) {
+                                item.failed = e.message;
+                                return put(item).then(function () { if (hooks.onFailed) hooks.onFailed(item, e.message); });
+                            }
+                            stop = true;
+                            if (hooks.onWait) hooks.onWait(item, e.message);
+                        });
+                });
+            });
+            return chain;
+        }).catch(function () { /* storage not available */ }).then(function () {
+            sending = false;
+            return notify();
+        });
+    }
+
+    function add(item) { return put(item).then(notify); }
+
+    function saveDraft(mode, draft) {
+        draft.id = mode;
+        return tx(DRAFT, 'readwrite', function (s) { return s.put(draft); }).catch(function () { });
+    }
+    function loadDraft(mode) { return tx(DRAFT, 'readonly', function (s) { return s.get(mode); }).catch(function () { return null; }); }
+    function clearDraft(mode) { return tx(DRAFT, 'readwrite', function (s) { return s.delete(mode); }).catch(function () { }); }
+
+    function newKey() {
+        if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+            var r = Math.random() * 16 | 0;
+            return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+        });
+    }
+
+    window.TLNotes = {
+        add: add, all: all, remove: remove, sendAll: sendAll, count: notify, newKey: newKey, post: post,
+        saveDraft: saveDraft, loadDraft: loadDraft, clearDraft: clearDraft
+    };
+
+    window.addEventListener('online', function () { sendAll(); });
+    setInterval(function () {
+        all().then(function (items) { if (items.some(function (i) { return !i.failed; })) sendAll(); }).catch(function () { });
+    }, 30000);
+})();
