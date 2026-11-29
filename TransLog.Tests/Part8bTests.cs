@@ -120,7 +120,7 @@ public class Part8bTests(TestApp app) : IClassFixture<TestApp>
         var order = new[] { "Diesel", "Fuel", "Petrol", "Oil", "AdBlue" }.Select(n => SpendFlow.At(page, $"data-group=\"{n}\"")).ToArray();
         Assert.All(order, i => Assert.True(i > 0));
         Assert.Equal(order.OrderBy(i => i).ToArray(), order);
-        Assert.Contains("data-nocategory", page);
+        Assert.DoesNotContain("data-nocategory", page); // a fuel slip with no saved category is shown as its fuel type, or Fuel
 
         // By vehicle and by driver.
         var byVehicle = await FuelFlow.HtmlAsync(owner, "/company/reports/fuel-spending?view=vehicle");
