@@ -58,6 +58,7 @@ public static class ChecksFlow
             .SetProperty(c => c.Amount, amount)
             .SetProperty(c => c.ReferenceNo, referenceNo)
             .SetProperty(c => c.DataJson, json)
+            .SetProperty(c => c.Category, (string?)"Diesel") // Part 7a: read fuel slips have a category
             .SetProperty(c => c.AiReadAt, readAt)));
     }
 

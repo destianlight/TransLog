@@ -26,6 +26,9 @@ public class CaptureReview(AppDbContext db, AuditLogger audit, CaptureActions ac
     /// <summary>6b fix 1: the CaptureEdit key of a turned photo (new = "Turned right").</summary>
     public const string PhotoKey = "@photo";
 
+    /// <summary>Part 7a: the CaptureEdit key of a changed category.</summary>
+    public const string CategoryKey = "@category";
+
     /// <summary>Part 6b: an earlier photo replaced by a turned copy moves to this sort order and up (kept, never shown).</summary>
     public const int ReplacedSortOrder = 100;
 
@@ -74,6 +77,8 @@ public class CaptureReview(AppDbContext db, AuditLogger audit, CaptureActions ac
         CheckRules.OdometerRule => "Check the odometer on the photo. A wrong reading on the earlier slip can also cause this.",
         CheckRules.Tank => "Check the litres. The tank size on the vehicle page may also be wrong or missing.",
         CheckRules.Price => "Check the price per litre and the amount; a different fuel or a misread can cause this.",
+        CheckRules.CategoryRule => "Choose the category from the list. When none fits, leave it: TransLog sees the AI's suggestion and can add it to the list.",
+        CheckRules.PhotoCheckRule => "Look at the photo yourself. The company decides what to do: approve, ask the driver for a new photo, or reject.",
         _ => "",
     };
 

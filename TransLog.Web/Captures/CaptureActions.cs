@@ -29,7 +29,7 @@ public class CaptureActions(AppDbContext db, AuditLogger audit, AiQueue queue, C
         c.Status = CaptureStatus.Removed;
         c.RemovedAt = DateTime.UtcNow;
         c.RemovedByUserId = userId;
-        audit.Add("CaptureRemoved", $"#{c.Id}{(byDriver ? " by the driver" : "")}", c.CompanyId);
+        audit.Add("CaptureRemoved", $"#{c.Id}{(byDriver ? " by the driver" : "")}{(c.ReplacedByCaptureId is int n ? $" (replaced by the new photo #{n})" : "")}", c.CompanyId);
         await db.SaveChangesAsync();
         await NotifyAsync(c);
         // Part 5c1: slips that were "duplicate of" this one are checked again (the note goes).
@@ -89,7 +89,7 @@ public class CaptureActions(AppDbContext db, AuditLogger audit, AiQueue queue, C
     /// nothing is saved when there is one. Numbers are stored with ".", dates as yyyy-MM-dd, yes/no as yes or no.
     /// </summary>
     public async Task<(List<string> Errors, int Changed)> SaveValuesAsync(Capture c, IReadOnlyList<PromptField> fields,
-        IReadOnlyDictionary<string, string?> input, int userId, bool byDriver)
+        IReadOnlyDictionary<string, string?> input, int userId, bool byDriver, IReadOnlyList<string>? categories = null)
     {
         var errors = new List<string>();
         var data = CaptureReader.ReadDataJson(c.DataJson);
@@ -109,10 +109,39 @@ public class CaptureActions(AppDbContext db, AuditLogger audit, AiQueue queue, C
             if (!SameValue(f, old, value))
                 changes.Add((f, old, value));
         }
-        if (errors.Count > 0 || changes.Count == 0)
+        // Part 7a: the category (input key "@category"; empty = none, else one of the type's list).
+        string? newCategory = c.Category;
+        if (categories is { Count: > 0 } && input.TryGetValue(CaptureReview.CategoryKey, out var rawCategory))
+        {
+            var clean = PromptRules.CleanCategory(rawCategory);
+            if (clean.Length == 0)
+                newCategory = null;
+            else if (PromptRules.MatchCategory(categories, clean) is string match)
+                newCategory = match;
+            else
+                errors.Add("Category: choose one from the list.");
+        }
+        var categoryChanged = newCategory != c.Category;
+
+        if (errors.Count > 0 || (changes.Count == 0 && !categoryChanged))
             return (errors, 0);
 
         var now = DateTime.UtcNow;
+        if (categoryChanged)
+        {
+            db.CaptureEdits.Add(new CaptureEdit
+            {
+                CompanyId = c.CompanyId,
+                CaptureId = c.Id,
+                FieldKey = CaptureReview.CategoryKey,
+                OldValue = c.Category,
+                NewValue = newCategory,
+                UserId = userId,
+                ByDriver = byDriver,
+                At = now,
+            });
+            c.Category = newCategory;
+        }
         foreach (var (f, old, value) in changes)
         {
             data[f.Key] = value;
@@ -130,11 +159,12 @@ public class CaptureActions(AppDbContext db, AuditLogger audit, AiQueue queue, C
             });
         }
         c.DataJson = System.Text.Json.JsonSerializer.Serialize(data);
-        audit.Add("CaptureEdited", $"#{c.Id}: {string.Join(", ", changes.Select(x => x.Field.Label))}{(byDriver ? " by the driver" : "")}", c.CompanyId);
+        var labels = changes.Select(x => x.Field.Label).Concat(categoryChanged ? new[] { "Category" } : Array.Empty<string>());
+        audit.Add("CaptureEdited", $"#{c.Id}: {string.Join(", ", labels)}{(byDriver ? " by the driver" : "")}", c.CompanyId);
         await db.SaveChangesAsync();
         await checks.RunAsync(c); // Part 5c1: a corrected value may fix (or cause) a check
         await NotifyAsync(c);
-        return (errors, changes.Count);
+        return (errors, changes.Count + (categoryChanged ? 1 : 0));
     }
 
     /// <summary>The value as it is stored, or an error. Empty means "not on the slip".</summary>

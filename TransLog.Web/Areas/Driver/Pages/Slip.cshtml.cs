@@ -36,6 +36,15 @@ public class SlipModel(AppDbContext db, CaptureActions actions) : PageModel
 
     public List<string> Errors { get; private set; } = [];
 
+    /// <summary>Part 7a: the type's categories (empty = none).</summary>
+    public List<string> Categories { get; private set; } = [];
+
+    /// <summary>Part 7a: the photo checks the driver is asked to retake for (once, on his first photo only).</summary>
+    public List<PhotoCheckAnswer> RetakeFor { get; private set; } = [];
+
+    /// <summary>Part 7a: "Photograph it again" is always offered while the slip is being checked.</summary>
+    public bool CanRetake { get; private set; }
+
     /// <summary>Part 5c1: what the checks found; "#12" links only to slips this driver may open.</summary>
     public List<FlagView> Flags { get; private set; } = [];
 
@@ -62,7 +71,9 @@ public class SlipModel(AppDbContext db, CaptureActions actions) : PageModel
             if (Request.Form.TryGetValue("v." + f.Field.Key, out var posted))
                 input[f.Field.Key] = posted.ToString();
         }
-        var (errors, changed) = await actions.SaveValuesAsync(Slip, Fields.Select(f => f.Field).ToList(), input, User.GetUserId()!.Value, byDriver: true);
+        if (Categories.Count > 0 && Request.Form.TryGetValue("category", out var category))
+            input[CaptureReview.CategoryKey] = category.ToString();
+        var (errors, changed) = await actions.SaveValuesAsync(Slip, Fields.Select(f => f.Field).ToList(), input, User.GetUserId()!.Value, byDriver: true, Categories);
         if (errors.Count > 0)
         {
             Errors = errors;
@@ -103,11 +114,19 @@ public class SlipModel(AppDbContext db, CaptureActions actions) : PageModel
 
         Slip = slip;
         ImageId = slip.Images.OrderBy(i => i.SortOrder).Select(i => (int?)i.Id).FirstOrDefault();
-        TypeName = slip.CaptureType?.Name;
+        TypeName = slip.CaptureType is null ? null : slip.CaptureType.Name + (slip.Category is null ? "" : " · " + slip.Category);
         Vehicle = slip.Vehicle?.RegistrationNo;
         EditsLocked = await db.Companies.Where(c => c.Id == slip.CompanyId).Select(c => c.DriverEditsLocked).FirstOrDefaultAsync();
         CanEdit = !EditsLocked && CaptureActions.ValuesEditable(slip);
         CanRemove = CaptureActions.DriverMayRemove(slip.Status);
+        Categories = PromptRules.CategoriesFromJson(slip.CaptureType?.CategoriesJson);
+        if (slip.Category is string own && !Categories.Contains(own))
+            Categories.Add(own);
+        CanRetake = slip.Status == CaptureStatus.NeedsReview;
+        var office = slip.Images.OrderBy(i => i.SortOrder).Select(i => (ImageSource?)i.Source).FirstOrDefault() == ImageSource.Office;
+        RetakeFor = CanRetake
+            ? PhotoCheckRules.RetakeFor(PhotoCheckRules.FromJson(slip.PhotoChecksJson), slip.RetakeOfCaptureId is not null, office)
+            : new List<PhotoCheckAnswer>();
 
         var flags = await db.CaptureFlags.AsNoTracking().Where(f => f.CaptureId == id)
             .OrderBy(f => f.Level).ThenBy(f => f.Id).ToListAsync();

@@ -1,0 +1,76 @@
+@model TransLog.Web.Captures.PhotoChecksView
+@using TransLog.Web.Captures
+@* Part 7a: the company's photo checks per slip type. Used by Company ▾ › Photo checks and SysAdmin › company › Photo checks;
+   the forms post to Model.Url with the handlers Add, Save and Remove. *@
+<p class="text-body-secondary">
+    A photo check is a yes/no question about the whole photo, asked when a slip of that type is read (in the same AI call, so
+    it costs nothing extra). A <strong>no</strong> or <strong>unsure</strong> shows an orange line for the office. With
+    <strong>Ask to retake</strong> on, the driver is also asked once to photograph the slip again; the new photo replaces the old
+    slip. At most @PhotoCheckRules.MaxPerType checks per type are on. Office uploads never ask for a retake.
+</p>
+
+@if (Model.Message is string message)
+{
+    <div class="alert alert-success">@message</div>
+}
+@if (Model.Error is string error)
+{
+    <div class="alert alert-danger" data-error>@error</div>
+}
+
+<div class="d-flex flex-column gap-3">
+    @foreach (var g in Model.Groups)
+    {
+        <div class="tl-card p-3" data-type="@g.TypeKey">
+            <h2 class="h5 mb-2">@g.TypeName</h2>
+            @if (!g.TypeInUse)
+            {
+                <p class="small text-body-secondary">This type is no longer one of the company's types, so these checks are not asked.</p>
+            }
+            @if (g.Checks.Count == 0)
+            {
+                <p class="small text-body-secondary mb-2">No checks.</p>
+            }
+            @foreach (var c in g.Checks)
+            {
+                <div class="border rounded-3 p-2 mb-2" data-check="@c.Id">
+                    <form method="post" action="@(Model.Url + "?handler=Save")" asp-antiforgery="true">
+                        <input type="hidden" name="checkId" value="@c.Id" />
+                        <input name="question" class="form-control form-control-sm mb-2" maxlength="@PhotoCheckRules.MaxQuestion" value="@c.Question" aria-label="Question" />
+                        <div class="d-flex flex-wrap gap-3 align-items-center">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" role="switch" name="askRetake" value="true" id="@("retake" + c.Id)" checked="@c.AskRetake" />
+                                <label class="form-check-label small" for="@("retake" + c.Id)">Ask to retake</label>
+                            </div>
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" role="switch" name="isActive" value="true" id="@("on" + c.Id)" checked="@c.IsActive" />
+                                <label class="form-check-label small" for="@("on" + c.Id)">On</label>
+                            </div>
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">Save</button>
+                            <button type="submit" class="btn btn-sm btn-outline-danger ms-auto" formaction="@(Model.Url + "?handler=Remove")"
+                                    data-confirm="Slips already read keep their answer." data-confirm-title="Remove this check?" data-confirm-ok="Remove">@Icons.Svg("trash") Remove</button>
+                        </div>
+                    </form>
+                </div>
+            }
+            @if (g.TypeInUse)
+            {
+                <details class="mt-1" open="@(Model.OpenType == g.TypeKey)">
+                    <summary class="small fw-semibold">@Icons.Svg("plus-lg") Add check</summary>
+                    <form method="post" action="@(Model.Url + "?handler=Add")" asp-antiforgery="true" class="mt-2">
+                        <input type="hidden" name="typeKey" value="@g.TypeKey" />
+                        <input name="question" class="form-control form-control-sm mb-2" maxlength="@PhotoCheckRules.MaxQuestion"
+                               placeholder="For example: Is an open diesel cap or filler neck visible?" aria-label="New question" />
+                        <div class="d-flex flex-wrap gap-3 align-items-center">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" role="switch" name="askRetake" value="true" id="@("newRetake" + g.TypeKey)" />
+                                <label class="form-check-label small" for="@("newRetake" + g.TypeKey)">Ask to retake</label>
+                            </div>
+                            <button type="submit" class="btn btn-sm btn-tl">Add</button>
+                        </div>
+                    </form>
+                </details>
+            }
+        </div>
+    }
+</div>

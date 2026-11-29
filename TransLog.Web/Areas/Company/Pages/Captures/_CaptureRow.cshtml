@@ -76,6 +76,10 @@
         @if (removed)
         {
             <div class="text-body-secondary">@Icons.Svg("trash") @("Removed" + (r.RemovedBy is null ? "" : " by " + r.RemovedBy) + (r.RemovedAt is DateTime ra ? " · " + AppCulture.ToSast(ra).ToString("yyyy-MM-dd HH:mm") : ""))</div>
+            if (r.ReplacedBy is int replacedBy)
+            {
+                <div class="text-body-secondary" data-replaced-by="@replacedBy">@("Replaced by the driver's new photo #" + replacedBy)</div>
+            }
         }
         else
         {

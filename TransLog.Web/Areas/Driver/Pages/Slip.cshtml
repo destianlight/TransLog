@@ -30,7 +30,14 @@
 
         @if (s.Status == CaptureStatus.Removed)
         {
-            <div class="tl-card p-3 text-body-secondary">This slip was removed.</div>
+            if (s.ReplacedByCaptureId is int newer)
+            {
+                <div class="tl-card p-3 text-body-secondary" data-replaced-by="@newer">This slip was replaced by your new photo. <a href="@("/driver/slips/" + newer)">Open the new one</a></div>
+            }
+            else
+            {
+                <div class="tl-card p-3 text-body-secondary">This slip was removed.</div>
+            }
         }
         else
         {
@@ -73,6 +80,16 @@
                 </div>
             }
 
+            @* Part 7a: a photo check failed and the company asks for a new photo (asked once). *@
+            if (Model.RetakeFor.Count > 0)
+            {
+                <div class="tl-card p-3 mb-3 border-danger" data-retake-ask>
+                    <div class="text-danger-emphasis fw-semibold mb-2">@Icons.Svg("camera") @PhotoCheckRules.RetakeText(Model.RetakeFor)</div>
+                    <a class="btn btn-tl" href="@("/driver/capture?retake=" + s.Id)">@Icons.Svg("camera") Photograph it again</a>
+                    <div class="small text-body-secondary mt-2">The new photo replaces this one.</div>
+                </div>
+            }
+
             @* Part 5c1: what the checks found (only while the slip is being checked). *@
             if (Model.Flags.Count > 0 && s.Status == CaptureStatus.NeedsReview)
             {
@@ -104,6 +121,19 @@
                 <form method="post" asp-page-handler="Save" asp-route-id="@s.Id" class="tl-card p-3 mb-3">
                     <h2 class="h6">What the AI read</h2>
                     <p class="small text-body-secondary">Fix anything that is wrong and tap Save. Leave a box empty when it is not on the slip.</p>
+                    @if (Model.Categories.Count > 0)
+                    {
+                        <div class="mb-2">
+                            <label class="form-label small mb-1" for="category">Category</label>
+                            <select id="category" name="category" class="form-select form-select-sm">
+                                <option value="" selected="@(s.Category is null)">–</option>
+                                @foreach (var catName in Model.Categories)
+                                {
+                                    <option value="@catName" selected="@(catName == s.Category)">@catName</option>
+                                }
+                            </select>
+                        </div>
+                    }
                     @foreach (var f in Model.Fields)
                     {
                         var name = "v." + f.Field.Key;
@@ -155,6 +185,11 @@
                         <p class="small text-body-secondary">Your company checks the values. Tell the office if something is wrong.</p>
                     }
                     <dl class="row small mb-0">
+                        @if (s.Category is string shownCategory)
+                        {
+                            <dt class="col-5 fw-normal text-body-secondary">Category</dt>
+                            <dd class="col-7 mb-1">@shownCategory</dd>
+                        }
                         @foreach (var f in Model.Fields.Where(x => !string.IsNullOrWhiteSpace(x.Value)))
                         {
                             <dt class="col-5 fw-normal text-body-secondary">@f.Field.Label</dt>
@@ -162,6 +197,11 @@
                         }
                     </dl>
                 </div>
+            }
+
+            if (Model.CanRetake && Model.RetakeFor.Count == 0)
+            {
+                <p class="mb-2"><a class="btn btn-outline-secondary" href="@("/driver/capture?retake=" + s.Id)" data-retake-button>@Icons.Svg("camera") Photograph it again</a></p>
             }
 
             if (Model.CanRemove)

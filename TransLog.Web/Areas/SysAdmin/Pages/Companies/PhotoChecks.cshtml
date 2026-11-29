@@ -1,0 +1,13 @@
+@page "{id:int}"
+@model TransLog.Web.Areas.SysAdmin.Pages.Companies.PhotoChecksModel
+@{
+    ViewData["Title"] = "Photo checks · " + Model.CompanyName;
+}
+
+<section class="tl-section">
+    <div class="container" style="max-width: 860px">
+        <p class="mb-2"><a href="@("/sysadmin/companies/edit/" + Model.CompanyId)">&larr; @Model.CompanyName</a></p>
+        <h1 class="tl-h2 mb-3">@("Photo checks · " + Model.CompanyName)</h1>
+        <partial name="_PhotoChecks" model="Model.Checks" />
+    </div>
+</section>

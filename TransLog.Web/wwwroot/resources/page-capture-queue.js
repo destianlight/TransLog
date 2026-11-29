@@ -72,6 +72,7 @@
             fd.append('capturedAt', String(item.capturedAt));
             fd.append('source', item.source);
             fd.append('rotation', String(item.rotation || 0));
+            if (item.retakeOf) fd.append('retakeOf', String(item.retakeOf)); // Part 7a
             if (item.lat != null) {
                 fd.append('lat', String(item.lat));
                 fd.append('lng', String(item.lng));

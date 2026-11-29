@@ -16,6 +16,9 @@ public sealed class PromptBlockData
 
     public List<PromptField>? Fields { get; set; }
 
+    /// <summary>Part 7a: the type's categories.</summary>
+    public List<string>? Categories { get; set; }
+
     public string? Prompt { get; set; }
 }
 
@@ -49,7 +52,10 @@ public static class PromptBlock
             ["description"] = e.Description,
         };
         if (e.Kind == PromptKind.Type)
+        {
             block["fields"] = PromptRules.FieldsFromJson(e.FieldsJson);
+            block["categories"] = PromptRules.CategoriesFromJson(e.CategoriesJson);
+        }
         block["prompt"] = e.Prompt;
         return JsonSerializer.Serialize(block, WriteOptions);
     }
@@ -69,7 +75,7 @@ public static class PromptBlock
         try
         {
             var data = JsonSerializer.Deserialize<PromptBlockData>(text[start..(end + 1)], ReadOptions);
-            if (data is null || (data.Name is null && data.Prompt is null && data.Fields is null && data.Description is null))
+            if (data is null || (data.Name is null && data.Prompt is null && data.Fields is null && data.Description is null && data.Categories is null))
                 return null;
             return data;
         }
@@ -96,6 +102,11 @@ public static class PromptBlock
                 })
                 .ToList();
             filled.Add($"{input.Fields.Count} fields");
+        }
+        if (kind == PromptKind.Type && block.Categories is not null)
+        {
+            input.Categories = block.Categories.Where(c => !string.IsNullOrWhiteSpace(c)).ToList();
+            filled.Add($"{input.Categories.Count} categories");
         }
         return filled;
     }

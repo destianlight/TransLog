@@ -33,6 +33,9 @@ public sealed record CaptureUpload
 
     public DateTime? LocationTimeUtc { get; init; }
 
+    /// <summary>Part 7a: the driver tapped "Photograph it again" on this slip (form field retakeOf); checked before saving.</summary>
+    public int? RetakeOf { get; init; }
+
     /// <summary>
     /// Reads the upload form sent by page-capture-queue.js: files <c>photo</c> and <c>thumb</c>; fields <c>clientKey</c>,
     /// <c>capturedAt</c> and <c>locAt</c> (milliseconds since 1970, UTC), <c>source</c> (camera or gallery), <c>rotation</c>,
@@ -95,6 +98,7 @@ public sealed record CaptureUpload
             Longitude = lng is null ? null : Math.Round(lng.Value, 6),
             Accuracy = acc,
             LocationTimeUtc = lat is null ? null : Millis(form["locAt"]),
+            RetakeOf = Int(form["retakeOf"]) is int r && r > 0 ? r : null,
         }, null);
     }
 
@@ -127,7 +131,7 @@ public sealed record CaptureSaveResult(bool Ok, int? CaptureId = null, bool Dupl
 /// The same ClientKey twice returns the first capture, so retries from the phone are safe.
 /// </summary>
 public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureService> log, TransLog.Web.Ai.AiQueue aiQueue, CaptureLive live,
-    IConfiguration config, CaptureChecks checks)
+    IConfiguration config, CaptureChecks checks, CaptureActions actions)
 {
     /// <summary>A driver sends a photo from the camera page. The vehicle is the driver's linked vehicle at that moment (or none).</summary>
     public async Task<CaptureSaveResult> SaveForDriverAsync(int userId, CaptureUpload upload)
@@ -144,7 +148,18 @@ public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureSe
             .Select(l => (int?)l.VehicleId)
             .FirstOrDefaultAsync();
 
-        return await SaveAsync(driver.CompanyId, userId, driver.Id, vehicleId, upload);
+        // Part 7a: a retake replaces the driver's own slip, but only while that slip is still being checked.
+        var old = upload.RetakeOf is int r
+            ? await db.Captures.FirstOrDefaultAsync(c => c.Id == r && c.Status == CaptureStatus.NeedsReview
+                && (c.CapturedByUserId == userId || c.DriverId == driver.Id))
+            : null;
+        var result = await SaveAsync(driver.CompanyId, userId, driver.Id, vehicleId, upload with { RetakeOf = old?.Id });
+        if (old is not null && result.Ok && !result.Duplicate && result.CaptureId is int newId)
+        {
+            old.ReplacedByCaptureId = newId;
+            await actions.RemoveAsync(old, userId, byDriver: true);
+        }
+        return result;
     }
 
     /// <summary>
@@ -169,7 +184,7 @@ public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureSe
             Accuracy = null,
             LocationTimeUtc = null,
         };
-        return await SaveAsync(companyId, userId, driverId, vehicleId, office);
+        return await SaveAsync(companyId, userId, driverId, vehicleId, office with { RetakeOf = null });
     }
 
     /// <summary>Checks and stores one photo as a new capture (drivers and office capture).</summary>
@@ -218,6 +233,7 @@ public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureSe
             ErrorMessage = samePhoto ? CaptureChecks.NotReadNote : null,
             // Part 5c1: a new photo has nothing to check yet (the checks run again after the read).
             ChecksAt = samePhoto ? null : now,
+            RetakeOfCaptureId = upload.RetakeOf, // Part 7a
             // Temporary (5b testing): wait before reading so the live list can be seen. Setting Ai:Worker:ReadDelaySeconds.
             AiNextTryAt = !samePhoto && ReadDelay() is { } wait ? now + wait : null,
             Images =

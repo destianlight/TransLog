@@ -249,6 +249,9 @@ public class CaptureReader(AppDbContext db, SlipReader reader, IFileStore files,
         c.DetectRawJson = r.DetectRawJson;
         c.AiRawJson = r.AiRawJson;
         c.DataJson = r.Values.Count == 0 ? null : DataJsonOf(r.Values);
+        c.Category = r.Category;
+        c.CategorySuggestion = r.CategorySuggestion;
+        c.PhotoChecksJson = TransLog.Web.Captures.PhotoCheckRules.ToJson(r.PhotoChecks);
         c.SystemVersion = r.SystemVersion;
         c.DetectVersion = r.DetectVersion;
         c.TypeVersion = r.Type is null ? null : r.TypeVersion;

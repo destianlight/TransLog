@@ -102,7 +102,7 @@
             <div class="col-md-7">
                 <div class="tl-card p-3 mb-3 small">
                     <div class="d-flex flex-wrap gap-2 align-items-center mb-1">
-                        <strong>@(Model.TypeName ?? "Type not sure")</strong>
+                        <strong>@((Model.TypeName ?? "Type not sure") + (s.Category is string headCategory ? " · " + headCategory : ""))</strong>
                         @if (s.TypeConfidence is string tc && Model.TypeName is not null)
                         {
                             <span class="badge @ConfidenceCss(tc)">@("type: " + tc)</span>
@@ -111,6 +111,14 @@
                     @if (s.EventDate is DateOnly ed)
                     {
                         <div>@("Slip date " + ReviewModel.Day(ed))</div>
+                    }
+                    @if (s.RetakeOfCaptureId is int retakeOf)
+                    {
+                        <div data-retake-of="@retakeOf">The driver's new photo: retake of <a href="@("/company/captures/" + retakeOf)">@("#" + retakeOf)</a>.</div>
+                    }
+                    @if (s.ReplacedByCaptureId is int replacedBy)
+                    {
+                        <div data-replaced-by="@replacedBy">Replaced by the driver's new photo <a href="@("/company/captures/" + replacedBy)">@("#" + replacedBy)</a>.</div>
                     }
                     <div class="text-body-secondary">@("Photo " + ReviewModel.Time(s.CapturedAt) + " · received " + ReviewModel.Time(s.ReceivedAt))</div>
                     <div class="text-body-secondary">
@@ -215,6 +223,19 @@
                                     <option value="" selected="@(s.DriverId is null)">No driver</option>
                                 </select>
                             </div>
+                            @if (Model.Categories.Count > 0)
+                            {
+                                <div class="col-sm-6" data-field="category">
+                                    <label class="form-label small mb-1" for="category">Category</label>
+                                    <select id="category" name="category" class="@("form-select form-select-sm" + (s.Category is null ? " border-warning" : ""))">
+                                        <option value="" selected="@(s.Category is null)">No category</option>
+                                        @foreach (var catName in Model.Categories)
+                                        {
+                                            <option value="@catName" selected="@(catName == s.Category)">@catName</option>
+                                        }
+                                    </select>
+                                </div>
+                            }
                         </div>
 
                         @if (s.CaptureTypeId is null)
@@ -322,6 +343,11 @@
                             <dd class="col-7 mb-1">@(Model.Vehicle ?? "No vehicle")</dd>
                             <dt class="col-5 fw-normal text-body-secondary">Driver</dt>
                             <dd class="col-7 mb-1">@(Model.Driver ?? "No driver")</dd>
+                            @if (s.Category is string shownCategory)
+                            {
+                                <dt class="col-5 fw-normal text-body-secondary">Category</dt>
+                                <dd class="col-7 mb-1">@shownCategory</dd>
+                            }
                             @foreach (var f in Model.Fields.Where(x => !string.IsNullOrWhiteSpace(x.Value)))
                             {
                                 <dt class="col-5 fw-normal text-body-secondary">@f.Field.Label</dt>

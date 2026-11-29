@@ -131,7 +131,19 @@
         <li>Odometer: @(r.Odometer is decimal o ? AiPricing.Show(o) : "—")</li>
         <li>Reference no: @(r.ReferenceNo ?? "—")</li>
         <li>Vendor: @(r.Vendor ?? "—")</li>
+        <li data-aitest-category>Category: @(r.Category ?? (r.CategorySuggestion is string sug ? "none (the AI suggests " + sug + ")" : "—"))</li>
     </ul>
+
+    if (r.PhotoChecks.Count > 0)
+    {
+        <h2 class="h6">The company's photo checks</h2>
+        <ul class="small mb-3" data-aitest-checks>
+            @foreach (var pc in r.PhotoChecks)
+            {
+                <li>@(pc.Question + " → " + pc.Answer + (pc.Reason is null ? "" : " (" + pc.Reason + ")") + (pc.AskRetake && !pc.Passed ? " · the driver would be asked to retake" : ""))</li>
+            }
+        </ul>
+    }
 }
 
 <h2 class="h6">Answers and prompts</h2>

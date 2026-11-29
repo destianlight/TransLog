@@ -86,21 +86,25 @@ public class Part2Tests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
-    public async Task Only_the_Owner_opens_users_settings_and_activity()
+    public async Task Only_the_Owner_opens_settings_and_admins_also_open_users_and_activity()
     {
         var owner = await CompanyWithOwnerAsync("Drakensberg Haulers", "owner@drakensberg.test");
         await AddUserAsync(owner, "Anna Admin", "anna@drakensberg.test", "Admin");
         await AddUserAsync(owner, "Victor Viewer", "victor@drakensberg.test", "Viewer");
 
-        foreach (var email in new[] { "anna@drakensberg.test", "victor@drakensberg.test" })
-        {
-            var b = await LoginAsync(email, "user11");
-            Assert.Equal(HttpStatusCode.OK, (await b.GetAsync("/company")).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync("/company/users")).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync("/company/users/create")).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync("/company/settings")).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync("/company/activity")).StatusCode);
-        }
+        // Part 7a: an Admin opens Users and Activity, never Settings.
+        var admin = await LoginAsync("anna@drakensberg.test", "user11");
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/company/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/company/users/create")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/company/activity")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/company/settings")).StatusCode);
+
+        var viewer = await LoginAsync("victor@drakensberg.test", "user11");
+        Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync("/company")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync("/company/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync("/company/users/create")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync("/company/settings")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync("/company/activity")).StatusCode);
     }
 
     [Fact]

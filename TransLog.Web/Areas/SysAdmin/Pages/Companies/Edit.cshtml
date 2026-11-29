@@ -26,6 +26,14 @@
             <button type="submit" class="btn btn-tl">Save</button>
         </form>
 
+        <div class="tl-card mb-4 d-flex flex-wrap gap-2 align-items-center">
+            <div class="flex-grow-1">
+                <h2 class="h5 mb-1">Photo checks</h2>
+                <div class="small text-body-secondary">Yes/no questions about the photo per slip type, with Ask to retake. The company's Owner and Admins manage the same list.</div>
+            </div>
+            <a class="btn btn-outline-secondary" href="@("/sysadmin/companies/photochecks/" + Model.Id)">@Icons.Svg("camera") Photo checks</a>
+        </div>
+
         <form method="post" asp-page-handler="AiProvider" asp-route-id="@Model.Id" class="tl-card mb-5" data-ai-provider-form>
             <h2 class="h5">AI provider</h2>
             <label for="AiProviderId" class="form-label small">Reads this company's slips</label>

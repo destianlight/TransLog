@@ -201,6 +201,25 @@ public class Capture
 
     /// <summary>Part 6b: the office chose the type (the slip is read again with it, step 1 skipped).</summary>
     public int? TypeChosenByUserId { get; set; }
+
+    // ---- Part 7a: category, photo checks, retake ----
+
+    /// <summary>The category from the type's list (the AI's pick, or the office's or driver's choice); null = none.</summary>
+    [MaxLength(50)]
+    public string? Category { get; set; }
+
+    /// <summary>What the AI suggested when no category of the list fitted (listed on SysAdmin › Category suggestions).</summary>
+    [MaxLength(50)]
+    public string? CategorySuggestion { get; set; }
+
+    /// <summary>The company's photo checks as asked and answered in step 2 (json list of <see cref="TransLog.Web.Captures.PhotoCheckAnswer"/>).</summary>
+    public string? PhotoChecksJson { get; set; }
+
+    /// <summary>This slip is a retake of that slip (the driver tapped "Photograph it again"). No FK, set by TransLog.</summary>
+    public int? RetakeOfCaptureId { get; set; }
+
+    /// <summary>This slip was replaced by that retake (it went to Removed). No FK, set by TransLog.</summary>
+    public int? ReplacedByCaptureId { get; set; }
 }
 
 /// <summary>Part 6a: why the office rejected a slip. Stored as a number; never reorder.</summary>
@@ -346,4 +365,37 @@ public class CaptureImage
 
     /// <summary>UTC. When the phone got the fix.</summary>
     public DateTime? LocationTime { get; set; }
+}
+
+/// <summary>
+/// Part 7a: a yes/no question about the whole photo for one slip type of one company ("Is an open diesel cap
+/// visible?"), answered by the AI in step 2 at no extra call. Managed by the company (Owner, Admin) and SysAdmins.
+/// Tied to the type's key, so it also applies when the company gets its own version of that type.
+/// </summary>
+public class PhotoCheck
+{
+    public int Id { get; set; }
+
+    public int CompanyId { get; set; }
+
+    [MaxLength(40)]
+    public string TypeKey { get; set; } = "";
+
+    [MaxLength(300)]
+    public string Question { get; set; } = "";
+
+    /// <summary>On a "no" or "unsure" answer the driver is asked once to photograph the slip again.</summary>
+    public bool AskRetake { get; set; }
+
+    public bool IsActive { get; set; } = true;
+
+    public int SortOrder { get; set; }
+
+    /// <summary>UTC.</summary>
+    public DateTime CreatedAt { get; set; }
+
+    /// <summary>UTC.</summary>
+    public DateTime UpdatedAt { get; set; }
+
+    public int? UpdatedByUserId { get; set; }
 }

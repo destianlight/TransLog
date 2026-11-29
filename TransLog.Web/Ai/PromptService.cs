@@ -87,6 +87,7 @@ public class PromptService(AppDbContext db, AuditLogger audit, IHttpContextAcces
         IsActive = e.IsActive,
         CompanyIds = e.Companies.Select(c => c.CompanyId).Order().ToList(),
         Fields = PromptRules.FieldsFromJson(e.FieldsJson),
+        Categories = PromptRules.CategoriesFromJson(e.CategoriesJson),
     };
 
     public static PromptInput InputFrom(CaptureTypeVersion v) => new()
@@ -98,6 +99,7 @@ public class PromptService(AppDbContext db, AuditLogger audit, IHttpContextAcces
         IsActive = v.IsActive,
         CompanyIds = ParseIds(v.CompanyIds),
         Fields = PromptRules.FieldsFromJson(v.FieldsJson),
+        Categories = PromptRules.CategoriesFromJson(v.CategoriesJson),
     };
 
     public static List<int> ParseIds(string? text) =>
@@ -153,6 +155,7 @@ public class PromptService(AppDbContext db, AuditLogger audit, IHttpContextAcces
         entry.Description = input.Description;
         entry.Prompt = input.Prompt;
         entry.FieldsJson = PromptRules.FieldsToJson(input.Fields);
+        entry.CategoriesJson = PromptRules.CategoriesToJson(input.Categories);
         entry.Scope = input.Scope;
         entry.IsActive = input.IsActive;
         entry.UpdatedAt = DateTime.UtcNow;
@@ -179,6 +182,7 @@ public class PromptService(AppDbContext db, AuditLogger audit, IHttpContextAcces
             Name = entry.Name,
             Description = entry.Description,
             FieldsJson = entry.FieldsJson,
+            CategoriesJson = entry.CategoriesJson,
             Prompt = entry.Prompt,
             Scope = entry.Scope,
             CompanyIds = string.Join(',', input.CompanyIds.Select(i => i.ToString(CultureInfo.InvariantCulture))),

@@ -22,6 +22,10 @@ public class EditModel(AppDbContext db, PromptService prompts) : PageModel
     [BindProperty]
     public PromptInput Form { get; set; } = new();
 
+    /// <summary>Part 7a: the categories box, one per line (put into Form.Categories before a save).</summary>
+    [BindProperty]
+    public string? CategoriesText { get; set; }
+
     /// <summary>Only typed for a new capture type; fixed afterwards.</summary>
     [BindProperty]
     public string? Key { get; set; }
@@ -88,6 +92,7 @@ public class EditModel(AppDbContext db, PromptService prompts) : PageModel
     {
         CaptureType? entry = null, source = null;
         PromptSaveResult result;
+        Form.Categories = PromptRules.CategoriesFromLines(CategoriesText);
         if (id is int existingId)
         {
             entry = await prompts.FindAsync(existingId);

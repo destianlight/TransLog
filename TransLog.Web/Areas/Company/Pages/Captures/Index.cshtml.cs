@@ -41,6 +41,11 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
 
         public string? RemovedBy { get; init; }
 
+        /// <summary>Part 7a: replaced by the driver's retake (that slip's id), and a retake of (that slip's id).</summary>
+        public int? ReplacedBy { get; init; }
+
+        public int? RetakeOf { get; init; }
+
         /// <summary>Show Remove / Restore (Owner, Admin, Capturer) and the filters to come back to. On the row itself,
         /// because a partial returned by a handler does not get the page's ViewData.</summary>
         public bool CanRemove { get; init; }
@@ -252,7 +257,7 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
                 Source = c.Images.OrderBy(i => i.SortOrder).Select(i => (ImageSource?)i.Source).FirstOrDefault(),
                 HasLocation = c.Images.Any(i => i.Latitude != null),
                 c.CapturedByUserId,
-                TypeName = c.CaptureType != null ? c.CaptureType.Name : null,
+                TypeName = c.CaptureType != null ? (c.Category != null ? c.CaptureType.Name + " · " + c.Category : c.CaptureType.Name) : null, // Part 7a: "Fuel slip · Diesel"
                 FieldsJson = c.CaptureType != null ? c.CaptureType.FieldsJson : null,
                 c.EventDate,
                 c.ErrorMessage,
@@ -260,6 +265,8 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
                 Reading = c.Status == CaptureStatus.Processing && c.AiLockedUntil != null && c.AiLockedUntil > now,
                 c.RemovedAt,
                 c.RemovedByUserId,
+                c.ReplacedByCaptureId,
+                c.RetakeOfCaptureId,
                 NotRead = c.Status == CaptureStatus.NeedsReview && c.AiReadAt == null && c.ErrorMessage == CaptureChecks.NotReadNote,
                 c.RejectReason,
                 c.ReviewNote,
@@ -293,6 +300,8 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
             Reading = r.Reading,
             RemovedAt = r.RemovedAt,
             RemovedBy = r.RemovedByUserId is int by && names.TryGetValue(by, out var rn) ? rn : null,
+            ReplacedBy = r.ReplacedByCaptureId,
+            RetakeOf = r.RetakeOfCaptureId,
             CanRemove = CanRemove,
             Back = Back,
             Flags = flags[r.Id].ToList(),

@@ -89,12 +89,13 @@
                                 </li>
                                 @* Part 5a1/5a2a/5a2b: AI pages grouped in one dropdown. *@
                                 <li class="nav-item dropdown">
-                                    <a class="nav-link tl-navlink dropdown-toggle @On("/sysadmin/prompts") @On("/sysadmin/providers") @On("/sysadmin/settings") @On("/sysadmin/aitest") @On("/sysadmin/aireads") @On("/sysadmin/aihelp")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">@Icons.Svg("cpu") AI</a>
+                                    <a class="nav-link tl-navlink dropdown-toggle @On("/sysadmin/prompts") @On("/sysadmin/providers") @On("/sysadmin/settings") @On("/sysadmin/aitest") @On("/sysadmin/aireads") @On("/sysadmin/categories") @On("/sysadmin/aihelp")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">@Icons.Svg("cpu") AI</a>
                                     <ul class="dropdown-menu dropdown-menu-end">
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/prompts")" asp-area="SysAdmin" asp-page="/Prompts/Index">@Icons.Svg("chat-square-text") AI prompts</a></li>
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/providers")" asp-area="SysAdmin" asp-page="/Providers/Index">@Icons.Svg("cpu") AI providers</a></li>
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/aitest")" asp-area="SysAdmin" asp-page="/AiTest">@Icons.Svg("lightning-charge-fill") AI test</a></li>
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/aireads")" asp-area="SysAdmin" asp-page="/AiReads">@Icons.Svg("list-check") AI reads</a></li>
+                                        <li><a class="dropdown-item tl-navlink @On("/sysadmin/categories")" asp-area="SysAdmin" asp-page="/Categories">@Icons.Svg("tags") Category suggestions</a></li>
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/settings")" asp-area="SysAdmin" asp-page="/Settings">@Icons.Svg("gear") Platform settings</a></li>
                                         <li><hr class="dropdown-divider" /></li>
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/aihelp")" asp-area="SysAdmin" asp-page="/AiHelp">@Icons.Svg("question-circle") AI help</a></li>
@@ -113,7 +114,7 @@
                                 var fleetAdmin = User.IsInRole(Roles.Owner) || User.IsInRole(Roles.Admin);
                                 var canCapture = fleetAdmin || User.IsInRole(Roles.Capturer);
                                 var fleetOn = On("/company/drivers") + On("/company/vehicles") + On("/company/links");
-                                var companyOn = On("/company/users") + On("/company/settings") + On("/company/activity");
+                                var companyOn = On("/company/users") + On("/company/settings") + On("/company/activity") + On("/company/photochecks");
                                 <li class="nav-item"><a class="nav-link tl-navlink @OnExact("/company")" asp-area="Company" asp-page="/Index">@Icons.Svg("house") Home</a></li>
                                 @* 6b fix 2: one group for slips ("Capture" and "Captures" side by side were confusing). *@
                                 var slipsOn = On("/company/capture") + On("/company/captures");
@@ -142,13 +143,17 @@
                                         </ul>
                                     </li>
                                 }
-                                if (User.IsInRole(Roles.Owner))
+                                if (fleetAdmin)
                                 {
                                     <li class="nav-item dropdown">
                                         <a class="nav-link tl-navlink dropdown-toggle @(companyOn.Length > 0 ? "active" : "")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">@Icons.Svg("buildings") Company</a>
                                         <ul class="dropdown-menu dropdown-menu-end">
                                             <li><a class="dropdown-item tl-navlink @On("/company/users")" asp-area="Company" asp-page="/Users/Index">@Icons.Svg("people") Users</a></li>
-                                            <li><a class="dropdown-item tl-navlink @On("/company/settings")" asp-area="Company" asp-page="/Settings">@Icons.Svg("gear") Settings</a></li>
+                                            @if (User.IsInRole(Roles.Owner))
+                                            {
+                                                <li><a class="dropdown-item tl-navlink @On("/company/settings")" asp-area="Company" asp-page="/Settings">@Icons.Svg("gear") Settings</a></li>
+                                            }
+                                            <li><a class="dropdown-item tl-navlink @On("/company/photochecks")" asp-area="Company" asp-page="/PhotoChecks">@Icons.Svg("camera") Photo checks</a></li>
                                             <li><a class="dropdown-item tl-navlink @On("/company/activity")" asp-area="Company" asp-page="/Activity">@Icons.Svg("list-check") Activity</a></li>
                                         </ul>
                                     </li>

@@ -108,9 +108,11 @@ builder.Services.AddRazorPages(o =>
     o.Conventions.AuthorizeAreaFolder("Company", "/", Policies.CompanyMember);
     o.Conventions.AuthorizeAreaFolder("Driver", "/", Policies.DriverMember);
     // Only the Owner manages users and settings (both rules apply).
-    o.Conventions.AuthorizeAreaFolder("Company", "/Users", Policies.CompanyOwner);
+    // Part 7a: Admins manage users too (never Owners) and see the Activity log; Settings stays Owner only.
+    o.Conventions.AuthorizeAreaFolder("Company", "/Users", Policies.CompanyAdmin);
     o.Conventions.AuthorizeAreaPage("Company", "/Settings", Policies.CompanyOwner);
-    o.Conventions.AuthorizeAreaPage("Company", "/Activity", Policies.CompanyOwner);
+    o.Conventions.AuthorizeAreaPage("Company", "/Activity", Policies.CompanyAdmin);
+    o.Conventions.AuthorizeAreaPage("Company", "/PhotoChecks", Policies.CompanyAdmin);
     // The Owner and Admins manage drivers and vehicles.
     o.Conventions.AuthorizeAreaFolder("Company", "/Drivers", Policies.CompanyAdmin);
     o.Conventions.AuthorizeAreaFolder("Company", "/Vehicles", Policies.CompanyAdmin);
@@ -158,6 +160,8 @@ builder.Services.AddHttpClient(TransLog.Web.Admin.SystemInfo.HttpName, c =>
 });
 // Part 5c1: checks (duplicates, slip date, registration, required fields) stored as CaptureFlag rows.
 builder.Services.AddScoped<CaptureChecks>();
+builder.Services.AddScoped<PhotoChecks>(); // Part 7a
+builder.Services.AddScoped<CategorySuggestions>(); // Part 7a
 // Part 5d1: USD/ZAR from Frankfurter, else the ECB daily file (Platform settings "Get rate" and the daily update).
 builder.Services.AddHttpClient(TransLog.Web.Ai.HttpRateFetcher.HttpName, c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<TransLog.Web.Ai.IRateFetcher, TransLog.Web.Ai.HttpRateFetcher>();

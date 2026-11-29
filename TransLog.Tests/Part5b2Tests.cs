@@ -36,6 +36,7 @@ public class Part5b2Tests(TestApp app) : IClassFixture<TestApp>
             .SetProperty(c => c.EventDate, slipDate)
             .SetProperty(c => c.Quantity, litres)
             .SetProperty(c => c.DataJson, data)
+            .SetProperty(c => c.Category, (string?)"Diesel") // Part 7a
             .SetProperty(c => c.AiReadAt, readAt)));
     }
 

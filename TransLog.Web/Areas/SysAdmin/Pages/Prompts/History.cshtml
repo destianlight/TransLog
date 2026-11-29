@@ -56,6 +56,11 @@
                             }
                         </dd>
                     }
+                    @if (TransLog.Web.Ai.PromptRules.CategoriesFromJson(v.CategoriesJson) is { Count: > 0 } historyCategories)
+                    {
+                        <dt class="col-sm-3">Categories</dt>
+                        <dd class="col-sm-9">@string.Join(", ", historyCategories)</dd>
+                    }
                 </dl>
                 <pre class="small border rounded-3 p-2" style="white-space: pre-wrap">@v.Prompt</pre>
                 @if (!current)

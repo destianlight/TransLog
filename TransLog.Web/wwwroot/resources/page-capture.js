@@ -14,6 +14,9 @@
     function toBlob(c, q) { return new Promise(function (r) { c.toBlob(r, 'image/jpeg', q); }); }
     function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { } }
     var toastTimer;
+
+    // Part 7a: opened from "Photograph it again" (?retake=12): the next photo used replaces slip #12.
+    var retakeOf = parseInt(new URLSearchParams(location.search).get('retake'), 10) || null;
     function toast(text, kind, ms) {
         clearTimeout(toastTimer);
         var t = $('toast');
@@ -265,6 +268,12 @@
                     source: p.source, rotation: p.rot
                 };
                 if (p.fix) { item.lat = p.fix.lat; item.lng = p.fix.lng; item.acc = p.fix.acc; item.locAt = p.fix.time; }
+                if (retakeOf) {
+                    // Only the first photo used is the retake; later photos are new slips.
+                    item.retakeOf = retakeOf;
+                    retakeOf = null;
+                    history.replaceState(null, '', location.pathname);
+                }
                 return item;
             });
         });
@@ -326,4 +335,5 @@
     });
     $('slipsBtn').onclick = function () { location.href = cam.getAttribute('data-slips'); };
     sendWaiting();
+    if (retakeOf) toast('Take the new photo of slip #' + retakeOf + '. It replaces the old one.', null, 6000);
 })();

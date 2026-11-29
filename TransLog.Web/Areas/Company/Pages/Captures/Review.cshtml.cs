@@ -48,6 +48,9 @@ public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview 
 
     public List<FieldView> Fields { get; private set; } = [];
 
+    /// <summary>Part 7a: the type's categories (empty = the type has none).</summary>
+    public List<string> Categories { get; private set; } = [];
+
     public List<CheckView> Checks { get; private set; } = [];
 
     public List<EditView> History { get; private set; } = [];
@@ -210,10 +213,12 @@ public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview 
             if (Request.Form.TryGetValue("v." + f.Field.Key, out var posted))
                 input[f.Field.Key] = posted.ToString();
         }
+        if (Categories.Count > 0 && Request.Form.TryGetValue("category", out var category))
+            input[CaptureReview.CategoryKey] = category.ToString();
         var changed = 0;
         if (input.Count > 0 && Slip.CaptureTypeId is not null)
         {
-            var (errors, count) = await actions.SaveValuesAsync(Slip, Fields.Select(f => f.Field).ToList(), input, userId, byDriver: false);
+            var (errors, count) = await actions.SaveValuesAsync(Slip, Fields.Select(f => f.Field).ToList(), input, userId, byDriver: false, Categories);
             if (errors.Count > 0)
             {
                 Errors = errors;
@@ -315,6 +320,9 @@ public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview 
 
         // Fields with the AI's value and confidence (from AiRawJson, never edited) and who changed them since.
         var fields = PromptRules.FieldsFromJson(slip.CaptureType?.FieldsJson);
+        Categories = PromptRules.CategoriesFromJson(slip.CaptureType?.CategoriesJson);
+        if (slip.Category is string own && !Categories.Contains(own))
+            Categories.Add(own); // a name taken off the list later stays choosable on this slip
         var ai = AiValues(fields, slip.AiRawJson);
         var data = CaptureReader.ReadDataJson(slip.DataJson);
         var sinceRead = edits.LastOrDefault(e => e.FieldKey == CaptureReview.ReadKey)?.Id ?? 0;
@@ -339,6 +347,7 @@ public class ReviewModel(AppDbContext db, CaptureActions actions, CaptureReview 
                 e.FieldKey == CaptureReview.VehicleKey ? "Vehicle" : e.FieldKey == CaptureReview.DriverKey ? "Driver"
                     : e.FieldKey == CaptureReview.ReadKey ? "Read again"
                     : e.FieldKey == CaptureReview.PhotoKey ? "Photo"
+                    : e.FieldKey == CaptureReview.CategoryKey ? "Category"
                     : labels.TryGetValue(e.FieldKey, out var l) ? l : e.FieldKey,
                 e.OldValue, e.NewValue))
             .ToList();

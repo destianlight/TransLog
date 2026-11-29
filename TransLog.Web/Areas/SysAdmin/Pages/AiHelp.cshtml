@@ -29,6 +29,9 @@
                 <li><a href="#aitest">AI test</a></li>
                 <li><a href="#aireads">Automatic reading and AI reads</a></li>
                 <li><a href="#checks">Checks after reading</a></li>
+                <li><a href="#review">The office review</a></li>
+                <li><a href="#categories">Categories and suggestions</a></li>
+                <li><a href="#photochecks">Photo checks and retakes</a></li>
                 <li><a href="#later">What comes later</a></li>
             </ol>
         </nav>
@@ -308,10 +311,30 @@ Answer in json exactly in this shape …
             <li><strong>Read again (6b):</strong> "Read as this type" skips step 1 and reads the slip with the type the office chose (the type confidence shows "chosen"); "Read again" runs both steps. <strong>Turn</strong> under the photo turns it in the browser and sends the turned copy (the original photo is kept), then reads it again with its type. A read again replaces the AI's answers and the values (earlier changes stay in the history) and its tokens and cost are added to the slip's, so AI reads shows the whole cost.</li>
         </ul>
 
-        <h2 id="later" class="h4 mt-5">18. What comes later</h2>
+        <h2 id="categories" class="h4 mt-5">18. Categories and suggestions (Part 7a)</h2>
+        <ul class="small">
+            <li>Every slip has a <strong>type</strong> (step 1) and, when its type has a list, a <strong>category</strong> picked from that list in step 2 (same call, no extra cost). Built in: Fuel slip = Diesel, Petrol, AdBlue, Oil; Expense receipt = Tolls, Accommodation, Meals, Repairs and parts, Tyres, Parking, Cleaning. Weighbridge and odometer have none.</li>
+            <li>The list is the <strong>Categories</strong> box on a type's edit page, one per line, saved with the type's versions and in its paste block (<code>"categories": ["Diesel", "Petrol"]</code>).</li>
+            <li>The AI may only answer a name from the list. When none fits it leaves the category empty and suggests a name: the slip shows a grey line "No category fits; the AI suggests …". Without a suggestion the line is orange: "No category was chosen". The office or the driver picks the category in a drop-down.</li>
+            <li><strong>AI ▾ › Category suggestions</strong> lists the suggestions per type with how many slips and companies gave them. <strong>Add to the list</strong> saves a new version of the type with the name, and those slips get it as their category. <strong>Ignore</strong> clears the suggestion. Nothing is ever added by itself.</li>
+            <li>Fuel bought on a till slip or invoice counts as a <strong>fuel slip</strong> (the Fuel slip and Expense receipt descriptions say so), so all fuel is in one place for km per litre.</li>
+            <li>The usual price per litre check compares slips of the same category (Diesel with Diesel).</li>
+        </ul>
+
+        <h2 id="photochecks" class="h4 mt-5">19. Photo checks and retakes (Part 7a)</h2>
+        <ul class="small">
+            <li>A photo check is a company's yes/no question about the whole photo for one slip type, for example "Is an open diesel cap or filler neck visible?". There are no global checks: each company has its own list, at most 5 per type that are on.</li>
+            <li>Managed by the company (Company ▾ › Photo checks, Owner and Admin) and by SysAdmins (Companies › the company › <strong>Photo checks</strong>). Every change is in the company's Activity log.</li>
+            <li>Asked in step 2 (no extra call) as <code>check_1</code>, <code>check_2</code> …; the AI answers yes, no or unsure with a short reason. Each slip keeps the question as it was asked and the answer. AI test shows them for the chosen company.</li>
+            <li>A <strong>no</strong> or <strong>unsure</strong> gives an orange line for the office. The company decides what to do.</li>
+            <li>With <strong>Ask to retake</strong> on, the driver is asked <strong>once</strong> ("Please photograph it again: …" on My slips and on the slip). <strong>Photograph it again</strong> is on every slip being checked. The new photo is a new slip ("retake of #12") and the old slip goes to Removed ("Replaced by #15"); the office can restore it. A retake that fails again is not asked again. Office uploads never ask for a retake.</li>
+        </ul>
+
+        <h2 id="later" class="h4 mt-5">20. What comes later</h2>
         <ul class="small">
             <li>Companies cannot make their own slip types. When a company needs another kind of slip, a SysAdmin adds it here (AI prompts › New type, scope Selected companies). Check rules per company come later.</li>
-            <li><strong>Part 8:</strong> reports (km per litre, cost per km, dashboard, CSV export).</li>
+            <li><strong>Later:</strong> vehicle and driver fields (a printed trailer plate or driver name matched to the fleet), check rules per company or per type.</li>
+            <li><strong>Part 8:</strong> reports (km per litre, cost per km, expenses per category, dashboard, CSV export).</li>
         </ul>
     </div>
 </section>

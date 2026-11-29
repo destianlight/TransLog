@@ -174,7 +174,7 @@ public class CheckAgainTests(TestApp app) : IClassFixture<TestApp>
             .ExecuteUpdateAsync(x => x.SetProperty(r => r.Value, "1")));
         Assert.True(await Part5bFlow.InDbAsync(app, db => CaptureChecks.CheckAgainWhenRulesChangedAsync(db)) >= 1);
         Assert.Null((await AiFlow.LoadAsync(app.Services, id)).ChecksAt);
-        Assert.Equal("2", await Part5bFlow.InDbAsync(app, db => TransLog.Web.Ai.PlatformSettings.GetAsync(db, CaptureChecks.VersionKey)));
+        Assert.Equal(CaptureChecks.RulesVersion.ToString(CultureInfo.InvariantCulture), await Part5bFlow.InDbAsync(app, db => TransLog.Web.Ai.PlatformSettings.GetAsync(db, CaptureChecks.VersionKey)));
         Assert.Equal(0, await Part5bFlow.InDbAsync(app, db => CaptureChecks.CheckAgainWhenRulesChangedAsync(db)));
 
         // The worker's sweep checks it again.

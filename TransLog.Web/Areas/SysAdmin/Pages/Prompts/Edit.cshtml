@@ -113,6 +113,15 @@
                     <partial name="_FieldRow" model="new TransLog.Web.Areas.SysAdmin.Pages.Prompts.FieldRow(0, new PromptField())" />
                 </template>
                 <button type="button" class="btn btn-sm btn-outline-secondary mb-4" data-tl-add-field>@Icons.Svg("plus-lg") Add field</button>
+
+                <h2 class="h5 mt-2">Categories</h2>
+                <div class="mb-4">
+                    <label for="CategoriesText" class="form-label small text-body-secondary">
+                        One per line, for example Diesel, Petrol, AdBlue. Step 2 asks the AI to pick one; when none fits it suggests a name
+                        (see AI ▾ › Category suggestions). Leave empty for a type without categories. At most @PromptRules.MaxCategories.
+                    </label>
+                    <textarea id="CategoriesText" name="CategoriesText" class="form-control" rows="5" data-tl-categories>@(string.Join("\n", Model.Form.Categories))</textarea>
+                </div>
             }
 
             <div class="mb-3">

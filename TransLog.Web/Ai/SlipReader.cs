@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using TransLog.Web.Captures;
 using TransLog.Web.Data;
 
 namespace TransLog.Web.Ai;
@@ -84,6 +85,17 @@ public sealed class SlipRead
     public string? Vendor { get; set; }
 
     public DateOnly? EventDate { get; set; }
+
+    /// <summary>Part 7a: the category from the type's list, or null.</summary>
+    public string? Category { get; set; }
+
+    /// <summary>Part 7a: the AI's name for a new category when none of the list fitted.</summary>
+    public string? CategorySuggestion { get; set; }
+
+    /// <summary>Part 7a: the company's photo checks for this type as asked, and the answers.</summary>
+    public List<PhotoCheckAsk> ChecksAsked { get; } = [];
+
+    public List<PhotoCheckAnswer> PhotoChecks { get; } = [];
 
     public AiTokens Tokens { get; set; }
 
@@ -216,7 +228,9 @@ public class SlipReader(AppDbContext db, AiProviders providers, AiKeys keys, IVi
 
             // Step 2: read that type's fields.
             r.TypeVersion = r.Type.CurrentVersion;
-            r.TypeText = PromptSet.TypeText(r.Type);
+            // Part 7a: the company's photo checks for this type are asked in the same call.
+            r.ChecksAsked.AddRange(await TransLog.Web.Captures.PhotoChecks.ForTypeAsync(db, companyId, r.Type.Key, ct));
+            r.TypeText = PromptSet.TypeText(r.Type, r.ChecksAsked);
             var read = await AskAsync(client, "Read", r.SystemText, upload.FileId!, r.TypeText, ReadMaxTokens, price, rate, ct);
             r.Steps.Add(read.Step);
             r.AiRawJson = read.Answer.Json;
@@ -227,6 +241,7 @@ public class SlipReader(AppDbContext db, AiProviders providers, AiKeys keys, IVi
             }
 
             ReadFields(r, PromptRules.FieldsFromJson(r.Type.FieldsJson), read.Answer.Json!);
+            ReadExtras(r, PromptRules.CategoriesFromJson(r.Type.CategoriesJson), r.ChecksAsked, read.Answer.Json!);
             r.Outcome = ReadOutcome.Read;
         }
         finally
@@ -322,6 +337,55 @@ public class SlipReader(AppDbContext db, AiProviders providers, AiKeys keys, IVi
             r.Values.Add(new ReadValue(field.Key, field.Label, field.Type, field.Core, value, confidence));
             if (value is not null && field.Core is not null)
                 SetCore(r, field, value);
+        }
+    }
+
+    /// <summary>
+    /// Part 7a: the category and the photo check answers from step 2's answer
+    /// {"category": "Diesel", "new_category": null, "checks": {"check_1": {"answer": "no", "reason": "…"}}}.
+    /// A category outside the list is not stored: it becomes the suggestion. A missing check answer counts as unsure.
+    /// </summary>
+    public static void ReadExtras(SlipRead r, IReadOnlyList<string> categories, IReadOnlyList<PhotoCheckAsk> checks, string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            return;
+        if (categories.Count > 0)
+        {
+            var picked = Text(root, PromptSet.CategoryName);
+            r.Category = PromptRules.MatchCategory(categories, picked);
+            if (r.Category is null)
+            {
+                var suggestion = PromptRules.CleanCategory(Text(root, PromptSet.NewCategoryName) ?? picked);
+                r.Category = PromptRules.MatchCategory(categories, suggestion);
+                if (r.Category is null && suggestion.Length > 0)
+                    r.CategorySuggestion = Cut(suggestion, PromptRules.MaxCategoryLength);
+            }
+        }
+
+        var answers = root.TryGetProperty(PromptSet.ChecksName, out var c) && c.ValueKind == JsonValueKind.Object ? c : default;
+        for (var i = 0; i < checks.Count; i++)
+        {
+            string? answer = null, reason = null;
+            if (answers.ValueKind == JsonValueKind.Object && answers.TryGetProperty(PromptSet.CheckName(i), out var el))
+            {
+                if (el.ValueKind == JsonValueKind.Object)
+                {
+                    answer = Text(el, "answer") ?? Text(el, "value");
+                    reason = Text(el, "reason");
+                }
+                else
+                    answer = AsText(el);
+            }
+            r.PhotoChecks.Add(new PhotoCheckAnswer
+            {
+                Id = checks[i].Id,
+                Question = checks[i].Question,
+                AskRetake = checks[i].AskRetake,
+                Answer = PhotoCheckRules.Answer(answer),
+                Reason = string.IsNullOrWhiteSpace(reason) ? null : Cut(reason, PhotoCheckRules.MaxReason),
+            });
         }
     }
 

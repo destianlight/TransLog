@@ -34,6 +34,14 @@ public class SlipsModel(AppDbContext db) : PageModel
         public RejectReason? RejectReason { get; init; }
 
         public string? ReviewNote { get; init; }
+
+        // Part 7a: the photo check answers, to ask once for a retake.
+        public string? PhotoChecksJson { get; init; }
+
+        public bool IsRetake { get; init; }
+
+        public bool RetakeWanted => Status == CaptureStatus.NeedsReview
+            && PhotoCheckRules.RetakeFor(PhotoCheckRules.FromJson(PhotoChecksJson), IsRetake, Source == ImageSource.Office).Count > 0;
     }
 
     public const string RowView = "/Areas/Driver/Pages/_SlipRow.cshtml";
@@ -116,12 +124,14 @@ public class SlipsModel(AppDbContext db) : PageModel
                 c.Images.OrderBy(i => i.SortOrder).Select(i => (ImageSource?)i.Source).FirstOrDefault(),
                 c.Images.Any(i => i.Latitude != null))
             {
-                TypeName = c.CaptureType != null ? c.CaptureType.Name : null,
+                TypeName = c.CaptureType != null ? (c.Category != null ? c.CaptureType.Name + " · " + c.Category : c.CaptureType.Name) : null, // Part 7a: "Fuel slip · Diesel"
                 EventDate = c.EventDate,
                 Reading = c.Status == CaptureStatus.Processing && c.AiLockedUntil != null && c.AiLockedUntil > now,
                 HasChecks = c.Flags.Any(f => f.Level == CheckLevel.Check),
                 RejectReason = c.RejectReason,
                 ReviewNote = c.ReviewNote,
+                PhotoChecksJson = c.PhotoChecksJson,
+                IsRetake = c.RetakeOfCaptureId != null,
             })
             .ToListAsync();
     }

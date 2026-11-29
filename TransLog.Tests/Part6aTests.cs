@@ -50,6 +50,7 @@ public class Part6aTests(TestApp app) : IClassFixture<TestApp>
             .SetProperty(c => c.Amount, amount)
             .SetProperty(c => c.DataJson, data)
             .SetProperty(c => c.AiRawJson, AiRaw)
+            .SetProperty(c => c.Category, (string?)"Diesel") // Part 7a
             .SetProperty(c => c.AiReadAt, readAt)));
     }
 

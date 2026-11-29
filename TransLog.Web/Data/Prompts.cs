@@ -55,6 +55,12 @@ public class CaptureType
 
     public string Prompt { get; set; } = "";
 
+    /// <summary>
+    /// Part 7a: the type's categories as a json list of names ("[\"Diesel\",\"Petrol\"]"); empty = no categories.
+    /// Step 2 asks the AI to pick one (stored in <see cref="Capture.Category"/>).
+    /// </summary>
+    public string CategoriesJson { get; set; } = "[]";
+
     public PromptScope Scope { get; set; }
 
     public bool IsActive { get; set; } = true;
@@ -97,6 +103,9 @@ public class CaptureTypeVersion
     public string FieldsJson { get; set; } = "[]";
 
     public string Prompt { get; set; } = "";
+
+    /// <summary>Part 7a: the categories at that time (json list).</summary>
+    public string CategoriesJson { get; set; } = "[]";
 
     public PromptScope Scope { get; set; }
 

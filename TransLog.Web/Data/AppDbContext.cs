@@ -35,6 +35,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
 
     public DbSet<CaptureFlag> CaptureFlags => Set<CaptureFlag>();
 
+    public DbSet<PhotoCheck> PhotoChecks => Set<PhotoCheck>();
+
     public DbSet<CaptureType> CaptureTypes => Set<CaptureType>();
 
     public DbSet<CaptureTypeCompany> CaptureTypeCompanies => Set<CaptureTypeCompany>();
@@ -145,6 +147,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
             e.HasIndex(c => new { c.CompanyId, c.CapturedAt });
             e.HasIndex(c => new { c.CompanyId, c.DriverId, c.CapturedAt });
             e.HasIndex(c => new { c.CompanyId, c.VehicleId, c.CapturedAt });
+            e.HasIndex(c => new { c.CompanyId, c.CaptureTypeId, c.Category }); // Part 7a: reports per category
 
             // Part 5a2b2: what the AI read, and the queue (Status Processing = waiting to be read).
             e.HasOne(c => c.CaptureType).WithMany().HasForeignKey(c => c.CaptureTypeId).OnDelete(DeleteBehavior.Restrict);
@@ -199,6 +202,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.CompanyId, x.CaptureId });
             e.HasIndex(x => new { x.CompanyId, x.OtherCaptureId });
+        });
+
+        // Part 7a: the company's photo checks per slip type.
+        b.Entity<PhotoCheck>(e =>
+        {
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.CompanyId, x.TypeKey });
         });
 
         // ---- AI prompts and capture types (Part 5a1) ----
@@ -265,6 +275,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
         b.Entity<CaptureImage>().HasQueryFilter(i => i.CompanyId == CurrentCompanyId);
         b.Entity<CaptureEdit>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
         b.Entity<CaptureFlag>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
+        b.Entity<PhotoCheck>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
     }
 }
 

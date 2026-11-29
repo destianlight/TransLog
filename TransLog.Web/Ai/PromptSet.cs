@@ -10,7 +10,7 @@ namespace TransLog.Web.Ai;
 /// The prompts that count for one company (Part 5a1; used by the reading engine from 5a2).
 /// Layering per key: an active entry for selected companies that includes the company replaces the global entry;
 /// a key that only exists for selected companies is an extra type for them; switched-off entries are left out.
-/// (Part 7 adds the company's own entries as the first layer.)
+/// (Companies do not make their own types: decided 29 Nov 2026, Part 7a. A SysAdmin adds a type for selected companies.)
 /// </summary>
 public sealed class PromptSet
 {
@@ -98,16 +98,27 @@ public sealed class PromptSet
         return sb.ToString();
     }
 
-    /// <summary>A type's step 2 prompt as sent: {fields} becomes the field list and an example answer in json (added at the end when missing).</summary>
-    public static string TypeText(CaptureType type)
+    /// <summary>
+    /// A type's step 2 prompt as sent: {fields} becomes the field list and an example answer in json (added at the end when missing).
+    /// Part 7a: the type's categories and the company's photo checks for this type are added there too.
+    /// </summary>
+    public static string TypeText(CaptureType type, IReadOnlyList<TransLog.Web.Captures.PhotoCheckAsk>? checks = null)
     {
-        var fields = FieldsText(PromptRules.FieldsFromJson(type.FieldsJson));
+        var fields = FieldsText(PromptRules.FieldsFromJson(type.FieldsJson), PromptRules.CategoriesFromJson(type.CategoriesJson), checks);
         return type.Prompt.Contains(PromptRules.FieldsPlaceholder, StringComparison.Ordinal)
             ? type.Prompt.Replace(PromptRules.FieldsPlaceholder, fields, StringComparison.Ordinal)
             : type.Prompt.TrimEnd() + "\n\n" + fields;
     }
 
-    public static string FieldsText(List<PromptField> fields)
+    /// <summary>Part 7a: the json names of the category answers and of each photo check ("check_1", …).</summary>
+    public const string CategoryName = "category";
+    public const string NewCategoryName = "new_category";
+    public const string ChecksName = "checks";
+
+    public static string CheckName(int index) => "check_" + (index + 1).ToString(CultureInfo.InvariantCulture);
+
+    public static string FieldsText(List<PromptField> fields, IReadOnlyList<string>? categories = null,
+        IReadOnlyList<TransLog.Web.Captures.PhotoCheckAsk>? checks = null)
     {
         var sb = new StringBuilder("Fields to read:\n");
         foreach (var f in fields)
@@ -121,11 +132,40 @@ public sealed class PromptSet
             sb.Append('\n');
         }
 
+        if (categories is { Count: > 0 })
+        {
+            sb.Append("\nCategory: choose the one category from this list that fits this slip best:\n");
+            foreach (var c in categories)
+                sb.Append("- ").Append(c).Append('\n');
+            sb.Append("Write it in \"").Append(CategoryName).Append("\" exactly as in the list. When the slip shows several, choose the one with the largest amount. ")
+                .Append("When none fits, give null in \"").Append(CategoryName).Append("\" and a short name (1 to 3 words) for a new category in \"")
+                .Append(NewCategoryName).Append("\"; otherwise \"").Append(NewCategoryName).Append("\" is null.\n");
+        }
+        if (checks is { Count: > 0 })
+        {
+            sb.Append("\nPhoto checks: answer each question about the whole photo with yes, no or unsure, and a reason of at most 10 words. Answer unsure when you cannot tell:\n");
+            for (var i = 0; i < checks.Count; i++)
+                sb.Append("- ").Append(CheckName(i)).Append(": ").Append(OneLine(checks[i].Question)).Append('\n');
+        }
+
         var example = new Dictionary<string, object>();
         foreach (var f in fields)
             example[f.Key] = new Dictionary<string, object> { ["value"] = ExampleValue(f.Type), ["confidence"] = "high" };
+        var answer = new Dictionary<string, object?> { ["fields"] = example };
+        if (categories is { Count: > 0 })
+        {
+            answer[CategoryName] = categories[0];
+            answer[NewCategoryName] = null;
+        }
+        if (checks is { Count: > 0 })
+        {
+            var c = new Dictionary<string, object>();
+            for (var i = 0; i < checks.Count; i++)
+                c[CheckName(i)] = new Dictionary<string, object> { ["answer"] = "yes", ["reason"] = "short reason" };
+            answer[ChecksName] = c;
+        }
         sb.Append("\nAnswer in json exactly in this shape, with every field listed (value null when not printed):\n");
-        sb.Append(JsonSerializer.Serialize(new Dictionary<string, object> { ["fields"] = example }));
+        sb.Append(JsonSerializer.Serialize(answer));
         return sb.ToString();
     }
 

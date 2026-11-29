@@ -39,6 +39,9 @@ public sealed class PromptInput
     public List<int> CompanyIds { get; set; } = [];
 
     public List<PromptField> Fields { get; set; } = [];
+
+    /// <summary>Part 7a: the type's categories (names, in order).</summary>
+    public List<string> Categories { get; set; } = [];
 }
 
 /// <summary>A problem with a save. Field is the form name it belongs to ("Key", "Prompt", "Fields", …) or "" for the whole form.</summary>
@@ -81,6 +84,43 @@ public static partial class PromptRules
 
     public static string FieldsToJson(IEnumerable<PromptField> fields) => JsonSerializer.Serialize(fields.ToList(), Json);
 
+    /// <summary>Part 7a: at most this many categories per type, each at most this long.</summary>
+    public const int MaxCategories = 30;
+    public const int MaxCategoryLength = 50;
+
+    public static string CategoriesToJson(IEnumerable<string> names) => JsonSerializer.Serialize(names.ToList(), Json);
+
+    public static List<string> CategoriesFromJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return [];
+        try
+        {
+            return (JsonSerializer.Deserialize<List<string>>(json, Json) ?? new List<string>()).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>One per line (the edit page's box) → names, trimmed, empty lines dropped.</summary>
+    public static List<string> CategoriesFromLines(string? text) =>
+        (text ?? "").Split('\n').Select(CleanCategory).Where(n => n.Length > 0).ToList();
+
+    /// <summary>Spaces tidied: "  Repairs   and parts " → "Repairs and parts".</summary>
+    public static string CleanCategory(string? name) =>
+        string.Join(' ', (name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>The list's own spelling of a name ("diesel" → "Diesel"), or null when it is not in the list.</summary>
+    public static string? MatchCategory(IEnumerable<string> categories, string? name)
+    {
+        var clean = CleanCategory(name);
+        if (clean.Length == 0)
+            return null;
+        return categories.FirstOrDefault(c => string.Equals(CleanCategory(c), clean, StringComparison.OrdinalIgnoreCase));
+    }
+
     public static List<PromptField> FieldsFromJson(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -115,6 +155,9 @@ public static partial class PromptRules
         input.Description = string.IsNullOrWhiteSpace(input.Description) ? null : input.Description.Trim();
         input.Prompt = (input.Prompt ?? "").Trim();
         input.CompanyIds = input.Scope == PromptScope.SelectedCompanies ? input.CompanyIds.Distinct().Order().ToList() : [];
+        // Part 7a: categories tidied; the same name twice (capitals ignored) is kept once.
+        input.Categories = (input.Categories ?? new List<string>()).Select(CleanCategory).Where(n => n.Length > 0)
+            .DistinctBy(n => n.ToLowerInvariant()).ToList();
         input.Fields = input.Fields
             .Where(f => !string.IsNullOrWhiteSpace(f.Key) || !string.IsNullOrWhiteSpace(f.Label))
             .Select(f => new PromptField
@@ -210,9 +253,15 @@ public static partial class PromptRules
             if (input.Description is null)
                 errors.Add(new("Description", "Describe when a photo is this type: the type detector reads it."));
             errors.AddRange(CheckFields(input.Fields));
+            if (input.Categories.Count > MaxCategories)
+                errors.Add(new("Categories", $"A type can have at most {MaxCategories} categories."));
+            foreach (var c in input.Categories.Where(c => c.Length > MaxCategoryLength))
+                errors.Add(new("Categories", $"The category \"{c[..20]}…\" is too long: at most {MaxCategoryLength} characters."));
         }
         else if (input.Fields.Count > 0)
             errors.Add(new("Fields", "Only capture types have fields."));
+        if (kind != PromptKind.Type && input.Categories.Count > 0)
+            errors.Add(new("Categories", "Only capture types have categories."));
 
         return errors;
     }

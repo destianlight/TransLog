@@ -33,6 +33,7 @@ public static class PromptSeeds
                 Name = seed.Name,
                 Description = seed.Description,
                 FieldsJson = seed.FieldsJson,
+                CategoriesJson = seed.CategoriesJson,
                 Prompt = seed.Prompt,
                 Scope = seed.Scope,
                 CompanyIds = "",
@@ -44,6 +45,95 @@ public static class PromptSeeds
         }
         return added;
     }
+
+    // ---- Part 7a: categories, and fuel bought on a till slip counts as fuel ----
+
+    public static readonly string[] FuelCategories = ["Diesel", "Petrol", "AdBlue", "Oil"];
+
+    public static readonly string[] ReceiptCategories = ["Tolls", "Accommodation", "Meals", "Repairs and parts", "Tyres", "Parking", "Cleaning"];
+
+    public const string FuelTillNote = " Also any till slip, invoice or receipt for fuel bought (diesel, petrol, AdBlue), even when it looks like a shop receipt.";
+
+    public const string ReceiptNotFuel = "Never for fuel bought (diesel, petrol, AdBlue): that is a fuel slip.";
+
+    public const string Part7aKey = "Seeds.Part7a";
+
+    /// <summary>
+    /// Part 7a, once at startup: the Global fuel and receipt entries made before 7a get their categories and the
+    /// "fuel bought counts as fuel" sentence as a new version (by "TransLog (built in)"). Receipts lose their old free-text
+    /// category field and its hint. Parts a SysAdmin already changed that way are left alone. Returns how many were changed.
+    /// </summary>
+    public static async Task<int> UpgradePart7aAsync(AppDbContext db)
+    {
+        if (await db.PlatformSettings.AnyAsync(s => s.Key == Part7aKey))
+            return 0;
+        var changed = 0;
+        var entries = await db.CaptureTypes
+            .Where(t => t.Kind == PromptKind.Type && t.Scope == PromptScope.Global && (t.Key == "fuel" || t.Key == "receipt"))
+            .ToListAsync();
+        foreach (var e in entries)
+        {
+            var before = (e.Description, e.CategoriesJson, e.FieldsJson, e.Prompt);
+            var categories = PromptRules.CategoriesFromJson(e.CategoriesJson);
+            if (e.Key == "fuel")
+            {
+                if (categories.Count == 0)
+                    e.CategoriesJson = PromptRules.CategoriesToJson(FuelCategories);
+                if (!(e.Description ?? "").Contains("till slip", StringComparison.OrdinalIgnoreCase))
+                    e.Description = Fit((e.Description ?? "").TrimEnd() + FuelTillNote);
+            }
+            else
+            {
+                if (categories.Count == 0)
+                    e.CategoriesJson = PromptRules.CategoriesToJson(ReceiptCategories);
+                var fields = PromptRules.FieldsFromJson(e.FieldsJson);
+                if (fields.RemoveAll(f => f.Key == "category" && f.Core is null) > 0)
+                    e.FieldsJson = PromptRules.FieldsToJson(fields);
+                var lines = e.Prompt.Replace("\r\n", "\n").Split('\n').ToList();
+                if (lines.RemoveAll(l => l.TrimStart().StartsWith("- category:", StringComparison.Ordinal)) > 0)
+                    e.Prompt = string.Join('\n', lines);
+                var d = e.Description ?? "";
+                if (d.Contains("Not a fuel slip.", StringComparison.Ordinal))
+                    e.Description = Fit(d.Replace("Not a fuel slip.", ReceiptNotFuel, StringComparison.Ordinal));
+                else if (!d.Contains("fuel bought", StringComparison.OrdinalIgnoreCase))
+                    e.Description = Fit(d.TrimEnd() + " " + ReceiptNotFuel);
+            }
+            if (before == (e.Description, e.CategoriesJson, e.FieldsJson, e.Prompt))
+                continue;
+
+            var now = DateTime.UtcNow;
+            e.CurrentVersion++;
+            e.UpdatedAt = now;
+            e.UpdatedByUserId = null;
+            db.CaptureTypeVersions.Add(new CaptureTypeVersion
+            {
+                CaptureTypeId = e.Id,
+                Version = e.CurrentVersion,
+                Name = e.Name,
+                Description = e.Description,
+                FieldsJson = e.FieldsJson,
+                CategoriesJson = e.CategoriesJson,
+                Prompt = e.Prompt,
+                Scope = e.Scope,
+                CompanyIds = "",
+                IsActive = e.IsActive,
+                CreatedAt = now,
+            });
+            db.AuditLogs.Add(new AuditLog
+            {
+                CreatedAt = now,
+                UserName = "TransLog (built in)",
+                Action = "PromptUpdated",
+                Details = $"{e.Key} ({e.Name}) {PromptSet.VersionLabel(e.CurrentVersion)}, Global · Part 7a: categories and fuel bought counts as fuel",
+            });
+            changed++;
+        }
+        db.PlatformSettings.Add(new PlatformSetting { Key = Part7aKey, Value = "done", UpdatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        return changed;
+    }
+
+    private static string Fit(string text) => text.Length <= 1000 ? text : text[..1000];
 
     private static PromptField F(string key, string label, string type = "text", string? unit = null, bool isRequired = false, string? core = null) =>
         new() { Key = key, Label = label, Type = type, Unit = unit, Required = isRequired, Core = core };
@@ -97,7 +187,8 @@ public static class PromptSeeds
             Kind = PromptKind.Type,
             Key = "fuel",
             Name = "Fuel slip",
-            Description = "A fuel or diesel slip from a filling station, truck stop or depot pump: litres of fuel, often a price per litre, a total in rand, a vehicle registration and an odometer reading.",
+            Description = "A fuel or diesel slip from a filling station, truck stop or depot pump: litres of fuel, often a price per litre, a total in rand, a vehicle registration and an odometer reading." + FuelTillNote,
+            CategoriesJson = PromptRules.CategoriesToJson(FuelCategories),
             FieldsJson = PromptRules.FieldsToJson(
             [
                 F("registration", "Vehicle registration", isRequired: true),
@@ -192,7 +283,8 @@ public static class PromptSeeds
             Kind = PromptKind.Type,
             Key = "receipt",
             Name = "Expense receipt",
-            Description = "Any other till slip, invoice or receipt for an expense: tolls, food, accommodation or an overnight stay, parts, repairs, tyres, car wash, parking. Not a fuel slip.",
+            Description = "Any other till slip, invoice or receipt for an expense: tolls, food, accommodation or an overnight stay, parts, repairs, tyres, car wash, parking. " + ReceiptNotFuel,
+            CategoriesJson = PromptRules.CategoriesToJson(ReceiptCategories),
             FieldsJson = PromptRules.FieldsToJson(
             [
                 F("vendor", "Seller", isRequired: true, core: "Vendor"),
@@ -201,7 +293,6 @@ public static class PromptSeeds
                 F("vat", "VAT amount", "money", "R"),
                 F("vat_number", "Seller's VAT number"),
                 F("receipt_number", "Receipt or invoice number", core: "ReferenceNo"),
-                F("category", "Category (toll, food, accommodation, parts, repairs, tyres, other)"),
                 F("description", "What was bought (short)"),
                 F("payment_method", "Payment method (cash, card, account)"),
                 F("registration", "Vehicle registration (only when printed)"),
@@ -211,7 +302,6 @@ public static class PromptSeeds
 
                 Hints:
                 - amount is the total paid, including VAT. vat is the VAT amount only when it is printed; never work it out.
-                - category: choose one of toll, food, accommodation, parts, repairs, tyres or other.
                 - description: at most 8 words, for example "overnight truck parking" or "2 x tyre repair".
                 - registration only when a vehicle registration is printed on the receipt.
 

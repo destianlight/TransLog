@@ -25,7 +25,8 @@ public sealed class FakeVisionClient : IVisionClientFactory, IVisionClient
           "vendor": {"value": "Engen Vryburg", "confidence": "high"},
           "reference_no": {"value": "S0230410", "confidence": "low"},
           "pump": {"value": null, "confidence": "low"}
-        }}
+        },
+        "category": "Diesel", "new_category": null}
         """;
 
     private readonly object _lock = new();

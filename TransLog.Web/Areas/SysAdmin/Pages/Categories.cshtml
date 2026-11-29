@@ -1,0 +1,59 @@
+@page
+@model TransLog.Web.Areas.SysAdmin.Pages.CategoriesModel
+@{
+    ViewData["Title"] = "Category suggestions";
+}
+
+<section class="tl-section">
+    <div class="container" style="max-width: 960px">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+            <h1 class="tl-h2 mb-0">Category suggestions</h1>
+            <a class="btn btn-outline-secondary" href="/sysadmin/aihelp#categories">@Icons.Svg("question-circle") Help</a>
+        </div>
+        <p class="text-body-secondary">
+            When none of a type's categories fits a slip, the AI suggests a name. <strong>Add to the list</strong> saves a new version
+            of that type with the name, and the slips with this suggestion get it as their category. <strong>Ignore</strong> clears the
+            suggestion on those slips. Nothing is ever added by itself.
+        </p>
+
+        @if (TempData["Message"] is string message)
+        {
+            <div class="alert alert-success">@message</div>
+        }
+        @if (Model.Error is string error)
+        {
+            <div class="alert alert-danger">@error</div>
+        }
+
+        @if (Model.Suggestions.Count == 0)
+        {
+            <div class="tl-card p-3 text-body-secondary" data-no-suggestions>No suggestions. Every read slip found a category in its type's list.</div>
+        }
+        <div class="d-flex flex-column gap-2">
+            @foreach (var s in Model.Suggestions)
+            {
+                <div class="tl-card p-3 d-flex flex-wrap gap-3 align-items-center" data-suggestion="@(s.TypeKey + ":" + s.Name)">
+                    <div class="flex-grow-1">
+                        <div><span class="text-body-secondary">@s.TypeName ·</span> <strong>@s.Name</strong></div>
+                        <div class="small text-body-secondary">
+                            @((s.Slips == 1 ? "1 slip" : s.Slips + " slips") + " · " + (s.Companies == 1 ? "1 company" : s.Companies + " companies")
+                              + (s.BeingChecked > 0 ? " · " + s.BeingChecked + " being checked" : "")
+                              + " · last " + AppCulture.ToSast(s.LastAt).ToString("yyyy-MM-dd")
+                              + (s.GlobalType ? "" : " · a version for selected companies"))
+                        </div>
+                    </div>
+                    <form method="post" asp-page-handler="Add" class="d-inline">
+                        <input type="hidden" name="typeId" value="@s.TypeId" />
+                        <input type="hidden" name="name" value="@s.Name" />
+                        <button type="submit" class="btn btn-sm btn-tl">@Icons.Svg("plus-lg") Add to the list</button>
+                    </form>
+                    <form method="post" asp-page-handler="Ignore" class="d-inline" data-confirm="The suggestion is cleared on these slips." data-confirm-title="Ignore this suggestion?" data-confirm-ok="Ignore">
+                        <input type="hidden" name="typeId" value="@s.TypeId" />
+                        <input type="hidden" name="name" value="@s.Name" />
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">Ignore</button>
+                    </form>
+                </div>
+            }
+        </div>
+    </div>
+</section>

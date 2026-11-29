@@ -48,12 +48,14 @@ public class Part6bTests(FakeAiApp f) : IClassFixture<FakeAiApp>
         decimal? zar = 0.02m;
         const string detect = "{\"type\": \"other\", \"confidence\": \"high\"}";
         string? data = typeId is null ? null : "{\"litres\":\"1\"}";
+        string? category = typeId is null ? null : "Diesel"; // Part 7a
         await Part5bFlow.InDbAsync(f.App, db => db.Captures.IgnoreQueryFilters().Where(c => c.Id == id).ExecuteUpdateAsync(s => s
             .SetProperty(c => c.Status, CaptureStatus.NeedsReview)
             .SetProperty(c => c.CaptureTypeId, typeId)
             .SetProperty(c => c.ErrorMessage, note)
             .SetProperty(c => c.DetectRawJson, detect)
             .SetProperty(c => c.DataJson, data)
+            .SetProperty(c => c.Category, category)
             .SetProperty(c => c.AiInputTokens, tokens)
             .SetProperty(c => c.AiCachedTokens, cached)
             .SetProperty(c => c.AiOutputTokens, output)

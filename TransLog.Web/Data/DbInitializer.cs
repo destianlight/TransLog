@@ -31,6 +31,11 @@ public static class DbInitializer
         if (seeded > 0)
             logger.LogInformation("{Count} built-in AI prompt entries added.", seeded);
 
+        // Part 7a, once: categories and "fuel bought counts as fuel" for the built-in fuel and receipt entries.
+        var upgraded = await TransLog.Web.Ai.PromptSeeds.UpgradePart7aAsync(db);
+        if (upgraded > 0)
+            logger.LogInformation("{Count} built-in types got their Part 7a categories.", upgraded);
+
         // Part 5a2a: the DeepSeek provider (no key), its price row and the platform settings, only when missing.
         var aiSeeded = await TransLog.Web.Ai.AiSeeds.SeedAsync(db);
         if (aiSeeded > 0)

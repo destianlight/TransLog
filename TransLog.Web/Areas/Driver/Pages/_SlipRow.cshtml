@@ -35,6 +35,10 @@
         {
             <a class="text-danger-emphasis d-block text-decoration-none" href="/driver/slips/@s.CaptureId" data-rejected>@("Rejected: " + CaptureReview.ReasonText(s.RejectReason, s.ReviewNote))</a>
         }
+        else if (s.RetakeWanted)
+        {
+            <a class="text-danger-emphasis d-block text-decoration-none fw-semibold" href="/driver/slips/@s.CaptureId" data-retake>@Icons.Svg("camera") Please photograph it again</a>
+        }
         else if (s.HasChecks && s.Status == CaptureStatus.NeedsReview)
         {
             <a class="text-warning-emphasis d-block text-decoration-none" href="/driver/slips/@s.CaptureId" data-flag="check">@Icons.Svg("exclamation-triangle") Please check</a>

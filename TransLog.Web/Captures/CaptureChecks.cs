@@ -36,6 +36,10 @@ public static class CheckRules
     public const string Tank = "tank";
     public const string Price = "price";
 
+    // Part 7a.
+    public const string CategoryRule = "category";
+    public const string PhotoCheckRule = "photo_check";
+
     /// <summary>An odometer may go up at most this much per day since the last reading.</summary>
     public const decimal MaxKmPerDay = 1500m;
 
@@ -164,6 +168,23 @@ public static class CheckRules
             $"Price per litre {Rand(p)} is far from the usual {Rand(usual)} (last {PriceDays} days).", "price_per_litre");
     }
 
+    /// <summary>
+    /// Part 7a: a type with categories needs one. Only while the slip is being checked (approved and older slips are
+    /// left alone). With the AI's suggestion it is a grey note, without one an orange check.
+    /// </summary>
+    public static FoundFlag? CategoryFlag(bool typeHasCategories, string? category, string? suggestion, bool beingChecked)
+    {
+        if (!typeHasCategories || category is not null || !beingChecked)
+            return null;
+        return string.IsNullOrWhiteSpace(suggestion)
+            ? new FoundFlag(CategoryRule, CheckLevel.Check, "No category was chosen.")
+            : new FoundFlag(CategoryRule, CheckLevel.Note, $"No category fits; the AI suggests \"{suggestion}\".");
+    }
+
+    /// <summary>Part 7a: one orange line per photo check that was not answered yes.</summary>
+    public static List<FoundFlag> PhotoCheckFlags(IEnumerable<PhotoCheckAnswer> answers) =>
+        answers.Where(a => !a.Passed).Select(a => new FoundFlag(PhotoCheckRule, CheckLevel.Check, PhotoCheckRules.Line(a))).ToList();
+
     public static decimal Median(IReadOnlyCollection<decimal> values)
     {
         var sorted = values.OrderBy(x => x).ToList();
@@ -266,7 +287,7 @@ public class CaptureChecks(AppDbContext db, CaptureLive live)
     /// Part 5c2: raised whenever the rules change, so read slips are checked again once (by the worker, no AI).
     /// Stored as the platform setting <see cref="VersionKey"/>. 1 = 5c1, 2 = 5c2.
     /// </summary>
-    public const int RulesVersion = 2;
+    public const int RulesVersion = 3; // 3 = Part 7a (category, photo checks, price per litre by category)
 
     public const string VersionKey = "Checks.Version";
 
@@ -394,7 +415,8 @@ public class CaptureChecks(AppDbContext db, CaptureLive live)
         // The rest needs what the AI read.
         if (c.AiReadAt is null || c.CaptureTypeId is not int typeId)
             return (found, newer);
-        var fields = PromptRules.FieldsFromJson(await db.CaptureTypes.Where(t => t.Id == typeId).Select(t => t.FieldsJson).FirstOrDefaultAsync());
+        var typeRow = await db.CaptureTypes.Where(t => t.Id == typeId).Select(t => new { t.FieldsJson, t.CategoriesJson }).FirstOrDefaultAsync();
+        var fields = PromptRules.FieldsFromJson(typeRow?.FieldsJson);
         var data = CaptureReader.ReadDataJson(c.DataJson);
         decimal? Value(string key) => fields.Any(f => f.Key == key) && data.TryGetValue(key, out var v) ? SlipReader.Number(v) : null;
 
@@ -486,19 +508,30 @@ public class CaptureChecks(AppDbContext db, CaptureLive live)
         if (CheckRules.TankFlag(Value("litres"), vehicle?.TankCapacity, vehicle?.RegistrationNo) is { } tankFlag)
             found.Add(tankFlag);
 
-        // 9. Price per litre against the company's usual price: fuel slips of the same type (and fuel type, when read)
-        //    over the last 30 days up to the slip date; needs at least 5.
+        // 10. Part 7a: the category, and the company's photo checks as answered by the AI.
+        if (CheckRules.CategoryFlag(PromptRules.CategoriesFromJson(typeRow?.CategoriesJson).Count > 0, c.Category, c.CategorySuggestion,
+                c.Status == CaptureStatus.NeedsReview) is { } categoryFlag)
+            found.Add(categoryFlag);
+        found.AddRange(CheckRules.PhotoCheckFlags(PhotoCheckRules.FromJson(c.PhotoChecksJson)));
+
+        // 9. Price per litre against the company's usual price: fuel slips of the same type over the last 30 days up to
+        //    the slip date; needs at least 5. Part 7a: the same category (Diesel with Diesel) when the slip has one,
+        //    else the same fuel type text as before.
         if (fields.Any(f => f.Key == "litres") && c.EventDate is DateOnly priceDay
             && CheckRules.PricePerLitre(Value("price_per_litre"), Value("litres"), Value("amount")) is decimal price)
         {
             var start = priceDay.AddDays(-CheckRules.PriceDays);
-            var recent = await pool
-                .Where(x => x.CaptureTypeId == typeId && x.AiReadAt != null && x.EventDate != null && x.EventDate >= start && x.EventDate <= priceDay)
+            var category = c.Category;
+            var recentQuery = pool
+                .Where(x => x.CaptureTypeId == typeId && x.AiReadAt != null && x.EventDate != null && x.EventDate >= start && x.EventDate <= priceDay);
+            if (category is not null)
+                recentQuery = recentQuery.Where(x => x.Category == category);
+            var recent = await recentQuery
                 .OrderByDescending(x => x.EventDate)
                 .Select(x => x.DataJson)
                 .Take(500)
                 .ToListAsync();
-            var fuelType = data.TryGetValue("fuel_type", out var ft) ? CheckRules.RefKey(ft) : "";
+            var fuelType = category is null && data.TryGetValue("fuel_type", out var ft) ? CheckRules.RefKey(ft) : "";
             var prices = new List<decimal>();
             foreach (var json in recent)
             {
