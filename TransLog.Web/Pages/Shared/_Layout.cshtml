@@ -138,6 +138,8 @@
                                 <li class="nav-item dropdown">
                                     <a class="nav-link tl-navlink dropdown-toggle @On("/company/reports")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">@Icons.Svg("bar-chart-line") Reports</a>
                                     <ul class="dropdown-menu dropdown-menu-end">
+                                        @* Part 8b3: this period against the one before. *@
+                                        <li><a class="dropdown-item tl-navlink @On("/company/reports/dashboard")" asp-area="Company" asp-page="/Reports/Dashboard">@Icons.Svg("speedometer2") Dashboard</a></li>
                                         <li><a class="dropdown-item tl-navlink @On("/company/reports/fuel")" asp-area="Company" asp-page="/Reports/Fuel">@Icons.Svg("fuel-pump") Fuel report</a></li>
                                         @* Part 8b: what was spent, per category. *@
                                         <li><a class="dropdown-item tl-navlink @On("/company/reports/fuel-spending")" asp-area="Company" asp-page="/Reports/FuelSpending">@Icons.Svg("cash-coin") Fuel spending</a></li>

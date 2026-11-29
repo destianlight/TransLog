@@ -78,6 +78,14 @@
                     </a>
                 </div>
             }
+            @* Part 8b3: the dashboard, this month against last month. *@
+            <div class="col-md-4">
+                <a class="tl-card tl-card-link d-block h-100" asp-page="/Reports/Dashboard" data-dashboard>
+                    <svg class="tl-icon" aria-hidden="true"><use href="@(Icons.Sprite)#speedometer2"></use></svg>
+                    <h2 class="h6 mt-2">Dashboard</h2>
+                    <p class="small text-body-secondary mb-0">This month against last month: spend, fuel, km per litre and slips still to check, with charts.</p>
+                </a>
+            </div>
             <div class="col-md-4">
                 <a class="tl-card tl-card-link d-block h-100" asp-page="/Reports/Fuel" data-fuel-report>
                     <svg class="tl-icon" aria-hidden="true"><use href="@(Icons.Sprite)#bar-chart-line"></use></svg>

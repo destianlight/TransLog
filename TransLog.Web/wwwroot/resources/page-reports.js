@@ -3,6 +3,8 @@
 //   { by: "vehicle" | "driver", bars: [{ name, kpl, rpk }], detail: { name, points: [{ label, kpl, odd }] } | null }
 // Part 8b (Fuel spending and Expenses) reads <script type="application/json" id="spendChartData">:
 //   { kind: "fuel" | "expense", categories: [{ name, amount }], months: { labels: ["2026-09", ...], series: [{ name, values: [...] }] } }
+// Part 8b3 (Dashboard) reads <script type="application/json" id="dashChartData">: the same categories and months, plus
+//   vehicles: [{ name, fuel, expenses }], compare: { nowLabel, beforeLabel, rows: [{ name, now, before }] }
 (function () {
     'use strict';
 
@@ -96,10 +98,14 @@
     function spending(data) {
         var cats = data.categories || [];
         var names = cats.map(function (c) { return c.name; });
-        // Each category keeps one colour in both charts.
+        // Each category keeps one colour in both charts (also a category that only the month bars have, as on the dashboard).
+        var allNames = names.slice();
+        ((data.months && data.months.series) || []).forEach(function (s) {
+            if (allNames.indexOf(s.name) < 0) allNames.push(s.name);
+        });
         function colour(name) {
-            var i = names.indexOf(name);
-            return palette[(i < 0 ? names.length : i) % palette.length];
+            var i = allNames.indexOf(name);
+            return palette[(i < 0 ? allNames.length : i) % palette.length];
         }
 
         var pie = canvas('chartCategory');
@@ -148,9 +154,73 @@
         }
     }
 
+    // ---- Part 8b3: dashboard ----
+    var slate = '#94A3B8';
+    var blue = '#3B82F6';
+
+    function dashboard(data) {
+        // The category pie and the month bars are the spending charts.
+        spending(data);
+
+        var vehicles = data.vehicles || [];
+        var vehicleCanvas = canvas('chartVehicles');
+        if (vehicleCanvas && vehicles.length) {
+            new Chart(vehicleCanvas, {
+                type: 'bar',
+                data: {
+                    labels: vehicles.map(function (v) { return v.name; }),
+                    datasets: [
+                        { label: 'Fuel', data: vehicles.map(function (v) { return v.fuel; }), backgroundColor: orange, stack: 'vehicle' },
+                        { label: 'Expenses', data: vehicles.map(function (v) { return v.expenses; }), backgroundColor: blue, stack: 'vehicle' }
+                    ]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'bottom' },
+                        tooltip: { callbacks: { label: function (c) { return ' ' + c.dataset.label + ': ' + rand(c.parsed.x); } } }
+                    },
+                    scales: {
+                        x: { stacked: true, beginAtZero: true, ticks: { callback: function (v) { return rand(v); } } },
+                        y: { stacked: true }
+                    }
+                }
+            });
+        }
+
+        var compare = data.compare || { rows: [] };
+        var compareCanvas = canvas('chartCompare');
+        if (compareCanvas && compare.rows && compare.rows.length) {
+            new Chart(compareCanvas, {
+                type: 'bar',
+                data: {
+                    labels: compare.rows.map(function (r) { return r.name; }),
+                    datasets: [
+                        { label: compare.nowLabel || 'This period', data: compare.rows.map(function (r) { return r.now; }), backgroundColor: orange, borderRadius: 2 },
+                        { label: compare.beforeLabel || 'Compared period', data: compare.rows.map(function (r) { return r.before; }), backgroundColor: slate, borderRadius: 2 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'bottom' },
+                        tooltip: { callbacks: { label: function (c) { return ' ' + c.dataset.label + ': ' + rand(c.parsed.y); } } }
+                    },
+                    scales: { y: { beginAtZero: true, ticks: { callback: function (v) { return rand(v); } } } }
+                }
+            });
+        }
+    }
+
     var fuelData = read('fuelChartData');
     if (fuelData) fuelReport(fuelData);
 
     var spendData = read('spendChartData');
     if (spendData) spending(spendData);
+
+    var dashData = read('dashChartData');
+    if (dashData) dashboard(dashData);
 })();

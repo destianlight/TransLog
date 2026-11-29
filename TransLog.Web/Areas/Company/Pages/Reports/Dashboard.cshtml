@@ -1,0 +1,148 @@
+@page "/company/reports/dashboard"
+@using TransLog.Web.Reporting
+@model DashboardModel
+@{
+    ViewData["Title"] = "Dashboard";
+    var r = Model.Result;
+    var p = r.Periods;
+    var hasMonths = r.Months.Series.Any(s => s.Values.Any(v => v > 0));
+    var vehicleHeight = Math.Max(220, r.Vehicles.Count * 30 + 70);
+}
+
+<section class="tl-section pt-4">
+    <div class="container tl-wide">
+        <div class="mb-3">
+            <p class="tl-eyebrow mb-1">Reports</p>
+            <h1 class="tl-h2 mb-0">Dashboard</h1>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mb-2" data-ranges>
+            @foreach (var s in Model.Ranges)
+            {
+                var active = s.From == Model.From && s.To == Model.To;
+                <a class="btn btn-sm @(active ? "btn-tl" : "btn-outline-secondary")" href="@Model.Link(s.From, s.To)">@s.Label</a>
+            }
+        </div>
+
+        <form method="get" action="@DashboardModel.Route" class="tl-card mb-3" data-filter>
+            <div class="row g-2 align-items-end">
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1" for="from">From (slip date)</label>
+                    <input class="form-control" type="date" id="from" name="from" value="@FuelFmt.Day(Model.From)" />
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1" for="to">To</label>
+                    <input class="form-control" type="date" id="to" name="to" value="@FuelFmt.Day(Model.To)" />
+                </div>
+                <div class="col-12 col-md-3">
+                    <label class="form-label small mb-1" for="vehicleId">Vehicle</label>
+                    <select class="form-select" id="vehicleId" name="vehicleId">
+                        <option value="">All vehicles</option>
+                        @foreach (var c in Model.VehicleChoices)
+                        {
+                            <option value="@c.Value" selected="@(Model.VehicleId?.ToString() == c.Value)">@c.Text</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-md-3">
+                    <button class="btn btn-tl w-100" type="submit">Show</button>
+                </div>
+            </div>
+        </form>
+
+        <p class="small mb-3" data-compare>
+            <strong>@FuelFmt.Day(p.From) to @FuelFmt.Day(p.To)</strong> (@(p.Days == 1 ? "1 day" : p.Days + " days"))
+            compared with <strong>@FuelFmt.Day(p.BeforeFrom) to @FuelFmt.Day(p.BeforeTo)</strong> (@p.BeforeText).
+        </p>
+
+        @if (Model.Limited)
+        {
+            <div class="alert alert-secondary small" data-limited>The dates were longer than two years, so only the last two years are shown.</div>
+        }
+        @if (r.Total.Checking > 0)
+        {
+            <div class="alert alert-info small" data-checking>
+                @(r.Total.Checking == 1 ? "1 slip in this period is" : r.Total.Checking + " slips in this period are") still being checked. They count now and may change when the office finishes checking them.
+                @if (Model.CanCheck)
+                {
+                    <a class="alert-link" href="/company/captures?handler=Next">Check slips</a>
+                }
+            </div>
+        }
+        @if (r.Total.NoAmount > 0)
+        {
+            <div class="alert alert-warning small" data-noamount>
+                @(r.Total.NoAmount == 1 ? "1 slip in this period has" : r.Total.NoAmount + " slips in this period have") no amount, so the rand figures leave @(r.Total.NoAmount == 1 ? "it" : "them") out. Fix the amount on the review page.
+            </div>
+        }
+
+        <div class="row g-2 mb-3" data-tiles>
+            @foreach (var t in Model.Tiles)
+            {
+                <div class="col-6 col-md-4 col-xl-2" data-tile="@t.Key">
+                    <a class="tl-card tl-card-link d-block h-100 p-2" href="@t.Link">
+                        <div class="small text-body-secondary">@t.Label</div>
+                        <div class="fs-4 fw-semibold text-truncate" data-value>@t.Value</div>
+                        @if (t.Change is { } ch)
+                        {
+                            <div class="small"><span class="fw-semibold @ch.ToneClass" data-change="@ch.Kind.ToString().ToLowerInvariant()">@ch.Arrow @ch.Text</span></div>
+                            <div class="small text-body-secondary" data-before>@ch.Before</div>
+                        }
+                        <div class="small text-body-secondary" data-sub>@t.Sub</div>
+                    </a>
+                </div>
+            }
+        </div>
+
+        @if (r.Empty)
+        {
+            <div class="tl-card mb-3" data-empty>
+                <p class="mb-1">No fuel slips or expense receipts are counted for these dates or for the period before them.</p>
+                <p class="small text-body-secondary mb-0">Only slips being checked or approved count. Removed and rejected slips never do.</p>
+            </div>
+        }
+        else
+        {
+            <div class="row g-3 mb-3">
+                @if (hasMonths)
+                {
+                    <div class="col-lg-7"><div class="tl-card"><h2 class="h6">Per month, last @DashboardCalc.MonthsShown months (rand, by category)</h2><div class="tl-chart"><canvas id="chartMonths" aria-label="Spending per month"></canvas></div></div></div>
+                }
+                @if (r.Categories.Any(g => g.Totals.Amount > 0))
+                {
+                    <div class="col-lg-5"><div class="tl-card"><h2 class="h6">Share per category, this period</h2><div class="tl-chart"><canvas id="chartCategory" aria-label="Spending per category"></canvas></div></div></div>
+                }
+            </div>
+
+            <div class="row g-3 mb-3">
+                @if (r.Vehicles.Count > 0)
+                {
+                    <div class="col-lg-6"><div class="tl-card"><h2 class="h6">Spend per vehicle, this period (rand)</h2><div class="tl-chart" style="height: @(vehicleHeight)px"><canvas id="chartVehicles" aria-label="Spending per vehicle"></canvas></div></div></div>
+                }
+                @if (r.Compare.Count > 0)
+                {
+                    <div class="col-lg-6"><div class="tl-card"><h2 class="h6">This period against the compared period (rand, by category)</h2><div class="tl-chart"><canvas id="chartCompare" aria-label="This period against the compared period"></canvas></div></div></div>
+                }
+            </div>
+        }
+
+        <details class="small text-body-secondary mb-4">
+            <summary>How this is worked out</summary>
+            <ul class="mt-2">
+                <li>Every fuel slip and expense receipt that is being checked or approved counts. Removed and rejected slips never do. These are the same slips as on the Fuel spending, Expenses and Fuel report pages; tap a tile to open its report for the same dates.</li>
+                <li>The compared period is the same days of the month before when you show a month (1 to 29 Nov against 1 to 29 Oct); for any other dates it is the period of the same length right before.</li>
+                <li>Fuel is Diesel, Petrol, AdBlue and Oil, so Fuel and Expenses add up to Total spend. Amounts are as printed, VAT included.</li>
+                <li>Km per litre and fuel rand per km come from the odometer readings on the fuel slips, as on the Fuel report: Diesel and Petrol only. A period with no counted fill pair shows a dash.</li>
+                <li>Green means a good move (less spending, more km per litre), red a bad one, grey no change or nothing to compare with. "new" means the compared period had nothing.</li>
+                <li>Slips still to check are all the slips waiting for a check right now, whatever their dates; it is the number on Check slips.</li>
+                <li>The date is the date printed on the slip; a slip not read yet uses the day its photo was taken (South African time).</li>
+            </ul>
+        </details>
+    </div>
+</section>
+
+@section Scripts {
+    <script type="application/json" id="dashChartData">@Html.Raw(Model.ChartJson)</script>
+    <script src="~/resources/lib-chart.min.js" asp-append-version="true"></script>
+    <script src="~/resources/page-reports.js" asp-append-version="true"></script>
+}
