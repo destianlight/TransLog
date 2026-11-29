@@ -1225,6 +1225,82 @@ namespace TransLog.Web.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int>("AiAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("AiCachedTokens")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("AiCategoryId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("AiCostUsd")
+                        .HasPrecision(12, 6)
+                        .HasColumnType("decimal(12,6)");
+
+                    b.Property<decimal?>("AiCostZar")
+                        .HasPrecision(12, 4)
+                        .HasColumnType("decimal(12,4)");
+
+                    b.Property<int?>("AiInputTokens")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AiInsight")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("AiLockedUntil")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("AiMilliseconds")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AiModel")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("AiNextTryAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("AiOutputTokens")
+                        .HasColumnType("int");
+
+                    b.Property<bool?>("AiPeak")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("AiPriceId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("AiPromptVersion")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("AiProviderId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AiRawJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("AiReadAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("AiReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int?>("AiResult")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("AiStepId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AiStepName")
+                        .HasMaxLength(140)
+                        .HasColumnType("nvarchar(140)");
+
+                    b.Property<decimal?>("AiUsdToZar")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("decimal(10,4)");
+
                     b.Property<int>("Bytes")
                         .HasColumnType("int");
 
@@ -1280,6 +1356,10 @@ namespace TransLog.Web.Data.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AiReadAt");
+
+                    b.HasIndex("AiResult", "AiNextTryAt");
 
                     b.HasIndex("CompanyId", "NoteId");
 
