@@ -1,0 +1,13 @@
+@page "/company/reports/fuel-spending"
+@model FuelSpendingModel
+@{
+    ViewData["Title"] = "Fuel spending";
+}
+
+<partial name="/Areas/Company/Pages/Reports/_SpendReport.cshtml" model="Model" />
+
+@section Scripts {
+    <script type="application/json" id="spendChartData">@Html.Raw(Model.ChartJson)</script>
+    <script src="~/resources/lib-chart.min.js" asp-append-version="true"></script>
+    <script src="~/resources/page-reports.js" asp-append-version="true"></script>
+}

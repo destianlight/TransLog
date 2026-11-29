@@ -85,6 +85,21 @@
                     <p class="small text-body-secondary mb-0">Km per litre and fuel cost per km for each vehicle and driver.</p>
                 </a>
             </div>
+            @* Part 8b: spending per category. *@
+            <div class="col-md-4">
+                <a class="tl-card tl-card-link d-block h-100" asp-page="/Reports/FuelSpending" data-fuel-spending>
+                    <svg class="tl-icon" aria-hidden="true"><use href="@(Icons.Sprite)#cash-coin"></use></svg>
+                    <h2 class="h6 mt-2">Fuel spending</h2>
+                    <p class="small text-body-secondary mb-0">What was spent on Diesel, Petrol, AdBlue and Oil, by month, vehicle and driver.</p>
+                </a>
+            </div>
+            <div class="col-md-4">
+                <a class="tl-card tl-card-link d-block h-100" asp-page="/Reports/Expenses" data-expenses>
+                    <svg class="tl-icon" aria-hidden="true"><use href="@(Icons.Sprite)#receipt"></use></svg>
+                    <h2 class="h6 mt-2">Expenses</h2>
+                    <p class="small text-body-secondary mb-0">Tolls, accommodation, meals, repairs, tyres, parking and cleaning from the receipts.</p>
+                </a>
+            </div>
             <div class="col-md-4">
                 <a class="tl-card tl-card-link d-block h-100" asp-page="/Captures/Index">
                     <svg class="tl-icon" aria-hidden="true"><use href="@(Icons.Sprite)#images"></use></svg>

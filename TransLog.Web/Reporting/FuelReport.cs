@@ -412,7 +412,11 @@ public static class FuelCsv
         "Date", "Vehicle", "Driver", "Slip", "Status", "Odometer", "Km", "Litres", "Litres counted", "Km per litre", "Amount (R)", "R per km", "Note",
     ];
 
-    private static string Number(decimal? v, string format = "0.##") => v is decimal d ? d.ToString(format, CultureInfo.InvariantCulture) : "";
+    /// <summary>A number with "." decimals and no thousands separator (Part 8b: shared with the spending CSVs).</summary>
+    public static string Number(decimal? v, string format = "0.##") => v is decimal d ? d.ToString(format, CultureInfo.InvariantCulture) : "";
+
+    /// <summary>The CSV text as bytes with a byte order mark first, so Excel opens it as UTF-8 (Part 8b: shared with the spending CSVs).</summary>
+    public static byte[] Bytes(string csv) => Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
 
     /// <summary>Quotes a text when needed and stops a spreadsheet from running it as a formula.</summary>
     public static string Text(string? s)

@@ -1,0 +1,275 @@
+@using TransLog.Web.Reporting
+@model SpendPageModel
+@{
+    // Part 8b: the page body of Fuel spending and Expenses. The two pages only differ in what Model.Kind says.
+    var total = Model.Result.Total;
+    var fuel = Model.IsFuel;
+    var hasData = total.Slips > 0;
+    var noun = fuel ? "fuel slip" : "expense receipt";
+    var biggest = Model.Result.ByCategory().FirstOrDefault(g => g.Totals.Amount > 0);
+    var noCategory = Model.Result.Lines.Count(l => l.Category == SpendCalc.NoCategory);
+    var viewName = Model.View == SpendPageModel.ByVehicleView ? "Vehicle" : Model.View == SpendPageModel.ByDriverView ? "Driver" : "Category";
+}
+
+<section class="tl-section pt-4">
+    <div class="container tl-wide">
+        <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+            <div>
+                <p class="tl-eyebrow mb-1">Reports</p>
+                <h1 class="tl-h2 mb-0">@Model.Title</h1>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm" href="@Model.Link(handler: "Csv")" data-csv>@Icons.Svg("cloud-arrow-up") Download CSV</a>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mb-2" data-ranges>
+            @foreach (var r in Model.Ranges)
+            {
+                var active = r.From == Model.From && r.To == Model.To;
+                <a class="btn btn-sm @(active ? "btn-tl" : "btn-outline-secondary")" href="@Model.Link(start: r.From, end: r.To)">@r.Label</a>
+            }
+        </div>
+
+        <form method="get" action="@Model.Route" class="tl-card mb-3" data-filter>
+            <div class="row g-2 align-items-end">
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1" for="from">From (slip date)</label>
+                    <input class="form-control" type="date" id="from" name="from" value="@FuelFmt.Day(Model.From)" />
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1" for="to">To</label>
+                    <input class="form-control" type="date" id="to" name="to" value="@FuelFmt.Day(Model.To)" />
+                </div>
+                <div class="col-12 col-md-3">
+                    <label class="form-label small mb-1" for="vehicleId">Vehicle</label>
+                    <select class="form-select" id="vehicleId" name="vehicleId">
+                        <option value="">All vehicles</option>
+                        @foreach (var c in Model.VehicleChoices)
+                        {
+                            <option value="@c.Value" selected="@(Model.VehicleId?.ToString() == c.Value)">@c.Text</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-md-3 d-flex gap-2">
+                    @if (Model.View != SpendPageModel.ByCategoryView)
+                    {
+                        <input type="hidden" name="view" value="@Model.View" />
+                    }
+                    <button class="btn btn-tl flex-grow-1" type="submit">Show</button>
+                </div>
+            </div>
+        </form>
+
+        <ul class="nav nav-pills mb-3" data-view>
+            <li class="nav-item"><a class="nav-link @(Model.View == SpendPageModel.ByCategoryView ? "active" : "")" href="@Model.Link(view: SpendPageModel.ByCategoryView)">By category</a></li>
+            <li class="nav-item"><a class="nav-link @(Model.View == SpendPageModel.ByVehicleView ? "active" : "")" href="@Model.Link(view: SpendPageModel.ByVehicleView)">By vehicle</a></li>
+            <li class="nav-item"><a class="nav-link @(Model.View == SpendPageModel.ByDriverView ? "active" : "")" href="@Model.Link(view: SpendPageModel.ByDriverView)">By driver</a></li>
+        </ul>
+
+        @if (total.Checking > 0)
+        {
+            <div class="alert alert-info small" data-checking>
+                @(total.Checking == 1 ? "1 " + noun + " is" : total.Checking + " " + noun + "s are") still being checked. They count now and may change when the office finishes checking them.
+                @if (Model.CanCheck)
+                {
+                    <a class="alert-link" href="/company/captures?handler=Next">Check slips</a>
+                }
+            </div>
+        }
+        @if (total.NoAmount > 0)
+        {
+            <div class="alert alert-warning small" data-noamount>
+                @(total.NoAmount == 1 ? "1 " + noun + " has" : total.NoAmount + " " + noun + "s have") no amount, so the rand figures leave @(total.NoAmount == 1 ? "it" : "them") out. Fix the amount on the review page.
+            </div>
+        }
+        @if (noCategory > 0)
+        {
+            <p class="small text-body-secondary" data-nocategory>
+                @(noCategory == 1 ? "1 slip has" : noCategory + " slips have") no category. @(noCategory == 1 ? "It is" : "They are") shown as No category; choose one on the review page.
+            </p>
+        }
+
+        @if (!hasData)
+        {
+            <div class="tl-card mb-3" data-empty>
+                <p class="mb-1">No @(fuel ? "fuel slips" : "expense receipts") are counted for these dates.</p>
+                <p class="small text-body-secondary mb-0">Only slips being checked or approved count. Removed and rejected slips never do.</p>
+            </div>
+        }
+        else
+        {
+            <div class="row g-2 mb-3" data-tiles>
+                <div class="col-6 col-md-3"><div class="tl-card p-2"><div class="small text-body-secondary">@(fuel ? "Fuel spend" : "Total spent")</div><div class="fs-4 fw-semibold" data-total>@FuelFmt.Rand(total.Amount)</div></div></div>
+                @if (fuel)
+                {
+                    <div class="col-6 col-md-3"><div class="tl-card p-2"><div class="small text-body-secondary">Litres</div><div class="fs-4 fw-semibold" data-litres>@FuelFmt.Num(total.Litres, "#,0")</div></div></div>
+                    <div class="col-6 col-md-3"><div class="tl-card p-2"><div class="small text-body-secondary">Average per litre</div><div class="fs-4 fw-semibold" data-perlitre>@FuelFmt.Rand(total.RandPerLitre)</div></div></div>
+                }
+                else
+                {
+                    <div class="col-6 col-md-3"><div class="tl-card p-2"><div class="small text-body-secondary">Average per receipt</div><div class="fs-4 fw-semibold" data-average>@FuelFmt.Rand(total.AveragePerSlip)</div></div></div>
+                    <div class="col-6 col-md-3"><div class="tl-card p-2"><div class="small text-body-secondary">Biggest category</div><div class="fs-5 fw-semibold text-truncate" data-biggest>@(biggest?.Name ?? "–")</div></div></div>
+                }
+                <div class="col-6 col-md-3"><div class="tl-card p-2"><div class="small text-body-secondary">@(fuel ? "Fuel slips" : "Receipts")</div><div class="fs-4 fw-semibold" data-slips>@total.Slips</div></div></div>
+            </div>
+
+            <div class="row g-3 mb-3">
+                <div class="col-lg-7"><div class="tl-card"><h2 class="h6">Per month (rand, by category)</h2><div class="tl-chart"><canvas id="chartMonths" aria-label="Spending per month"></canvas></div></div></div>
+                <div class="col-lg-5"><div class="tl-card"><h2 class="h6">Share per category</h2><div class="tl-chart"><canvas id="chartCategory" aria-label="Spending per category"></canvas></div></div></div>
+            </div>
+
+            <div class="tl-card p-0 mb-3">
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0" data-groups>
+                        <thead>
+                            <tr>
+                                <th>@viewName</th>
+                                <th class="text-end">Slips</th>
+                                @if (fuel)
+                                {
+                                    <th class="text-end">Litres</th>
+                                }
+                                <th class="text-end">Amount</th>
+                                @if (fuel)
+                                {
+                                    <th class="text-end">R/litre</th>
+                                }
+                                else
+                                {
+                                    <th class="text-end">Average</th>
+                                }
+                                <th class="text-end">Share</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var g in Model.Groups)
+                            {
+                                var t = g.Totals;
+                                <tr data-group="@g.Key" class="@(Model.Selected?.Key == g.Key ? "table-active" : "")">
+                                    <td><a href="@Model.Link(detail: g.Key)">@g.Name</a></td>
+                                    <td class="text-end">@t.Slips</td>
+                                    @if (fuel)
+                                    {
+                                        <td class="text-end">@FuelFmt.Num(t.Litres, "#,0")</td>
+                                    }
+                                    <td class="text-end fw-semibold" data-amount>@FuelFmt.Rand(t.Amount)</td>
+                                    @if (fuel)
+                                    {
+                                        <td class="text-end">@FuelFmt.Rand(t.RandPerLitre)</td>
+                                    }
+                                    else
+                                    {
+                                        <td class="text-end">@FuelFmt.Rand(t.AveragePerSlip)</td>
+                                    }
+                                    <td class="text-end">@SpendCalc.Percent(t.Amount, total.Amount)</td>
+                                    <td class="text-nowrap">
+                                        @if (t.Checking > 0)
+                                        {
+                                            <span class="badge text-bg-secondary">@t.Checking checking</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+
+        @if (Model.Selected is { } sel)
+        {
+            <div class="tl-card mb-3" data-detail>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <h2 class="h5 mb-0">@sel.Name</h2>
+                    <a class="small" href="@Model.Link()">Close</a>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Slip</th>
+                                @if (Model.View != SpendPageModel.ByVehicleView)
+                                {
+                                    <th>Vehicle</th>
+                                }
+                                @if (Model.View != SpendPageModel.ByDriverView)
+                                {
+                                    <th>Driver</th>
+                                }
+                                <th>Supplier</th>
+                                @if (Model.View != SpendPageModel.ByCategoryView)
+                                {
+                                    <th>Category</th>
+                                }
+                                @if (fuel)
+                                {
+                                    <th class="text-end">Litres</th>
+                                    <th class="text-end">R/litre</th>
+                                }
+                                <th class="text-end">Amount</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var l in sel.Lines.OrderByDescending(x => x.Day).ThenByDescending(x => x.Photo).ThenByDescending(x => x.CaptureId))
+                            {
+                                decimal? perLitre = l.Amount is decimal a && l.Litres is decimal q && q > 0 ? a / q : null;
+                                <tr data-slip="@l.CaptureId">
+                                    <td class="text-nowrap">@FuelFmt.Day(l.Day)</td>
+                                    <td><a href="/company/captures/@l.CaptureId">#@l.CaptureId</a></td>
+                                    @if (Model.View != SpendPageModel.ByVehicleView)
+                                    {
+                                        <td>@SpendPageModel.VehicleName(l)</td>
+                                    }
+                                    @if (Model.View != SpendPageModel.ByDriverView)
+                                    {
+                                        <td>@(l.Driver ?? "–")</td>
+                                    }
+                                    <td>@(l.Supplier ?? "–")</td>
+                                    @if (Model.View != SpendPageModel.ByCategoryView)
+                                    {
+                                        <td>@l.Category</td>
+                                    }
+                                    @if (fuel)
+                                    {
+                                        <td class="text-end">@FuelFmt.Num(l.Litres, "#,0.##")</td>
+                                        <td class="text-end">@FuelFmt.Rand(perLitre)</td>
+                                    }
+                                    <td class="text-end fw-semibold">@FuelFmt.Rand(l.Amount)</td>
+                                    <td class="text-nowrap">
+                                        @if (l.Checking)
+                                        {
+                                            <span class="badge text-bg-secondary" data-checking-badge>Being checked</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+
+        <details class="small text-body-secondary mb-4">
+            <summary>How this is worked out</summary>
+            <ul class="mt-2">
+                @if (fuel)
+                {
+                    <li>Every fuel slip that is being checked or approved, in every category: Diesel, Petrol, AdBlue and Oil. Removed and rejected slips never count.</li>
+                    <li>The Fuel report works out km per litre and cost per km from Diesel and Petrol only; here AdBlue and Oil are shown as their own lines.</li>
+                    <li>Average per litre = the rand of the slips that have both an amount and litres divided by their litres.</li>
+                }
+                else
+                {
+                    <li>Every expense receipt that is being checked or approved: Tolls, Accommodation, Meals, Repairs and parts, Tyres, Parking and Cleaning. Removed and rejected slips never count.</li>
+                    <li>A receipt does not need a vehicle or a driver; those without one are shown as No vehicle and No driver.</li>
+                    <li>Amounts are the total printed on the receipt, VAT included. Fuel bought on a till slip is a fuel slip and is on the Fuel spending page.</li>
+                }
+                <li>The date is the date printed on the slip; a slip not read yet uses the day its photo was taken (South African time).</li>
+                <li>A slip with no category is shown as No category. A slip with no amount is counted as a slip but adds no rand.</li>
+                <li>The CSV has one line per slip, so you can check the sums in Excel.</li>
+            </ul>
+        </details>
+    </div>
+</section>
