@@ -105,7 +105,7 @@
         var pie = canvas('chartCategory');
         if (pie && cats.length) {
             new Chart(pie, {
-                type: 'doughnut',
+                type: 'pie',
                 data: {
                     labels: names,
                     datasets: [{ data: cats.map(function (c) { return c.amount; }), backgroundColor: names.map(colour), borderWidth: 0 }]

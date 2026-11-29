@@ -11,11 +11,14 @@ public enum SpendKind
 {
     Fuel = 0,
     Expense = 1,
+
+    /// <summary>Fuel slips and expense receipts together (the Expenses page with "Include fuel" on).</summary>
+    All = 2,
 }
 
 /// <summary>One fuel slip or expense receipt as the spending reports see it (read from the database by <see cref="SpendReports"/>).</summary>
 public sealed record SpendLine(int CaptureId, int? VehicleId, string Vehicle, int? DriverId, string? Driver,
-    DateOnly Day, DateTime Photo, string Category, string? Supplier, decimal? Litres, decimal? Amount, bool Checking);
+    DateOnly Day, DateTime Photo, string Category, string? Supplier, decimal? Litres, decimal? Amount, bool Checking, bool Fuel = false);
 
 /// <summary>The sums for a group of slips (a category, a vehicle, a driver or everything).</summary>
 public sealed record SpendTotals(int Slips, int Checking, int NoAmount, decimal Amount, decimal Litres, decimal PricedAmount, decimal PricedLitres)
@@ -179,6 +182,10 @@ public sealed class SpendReports(AppDbContext db)
 
     public static string TypeKeyOf(SpendKind kind) => kind == SpendKind.Fuel ? FuelKey : ExpenseKey;
 
+    /// <summary>The slip types a report counts: one type, or both for <see cref="SpendKind.All"/>.</summary>
+    public static string[] KeysOf(SpendKind kind) =>
+        kind == SpendKind.All ? new[] { FuelKey, ExpenseKey } : new[] { TypeKeyOf(kind) };
+
     private sealed class Raw
     {
         public int Id { get; set; }
@@ -192,23 +199,31 @@ public sealed class SpendReports(AppDbContext db)
         public decimal? Amount { get; set; }
         public string? Category { get; set; }
         public string? Vendor { get; set; }
+        public string? TypeKey { get; set; }
         public CaptureStatus Status { get; set; }
     }
 
     /// <summary>The slips of that type (also a company's own version of it) that count.</summary>
     public IQueryable<Capture> Base(SpendKind kind)
     {
-        var key = TypeKeyOf(kind);
+        var keys = KeysOf(kind);
         return db.Captures.AsNoTracking().Where(c =>
-            FuelReports.Counted.Contains(c.Status) && c.CaptureType != null && c.CaptureType.Key == key);
+            FuelReports.Counted.Contains(c.Status) && c.CaptureType != null && keys.Contains(c.CaptureType.Key));
     }
 
     /// <summary>Runs the report for the company of the login (the tenant filter), by slip date (else photo date) in South African time.</summary>
-    public async Task<SpendResult> RunAsync(SpendKind kind, DateOnly start, DateOnly end, int? vehicleId = null)
+    public async Task<SpendResult> RunAsync(SpendKind kind, DateOnly start, DateOnly end, int? vehicleId = null, int? driverId = null, int? userId = null)
     {
         var query = CaptureProgress.ToDay(CaptureProgress.FromDay(Base(kind), start), end);
         if (vehicleId is int v)
             query = query.Where(c => c.VehicleId == v);
+        if (driverId is not null || userId is not null)
+        {
+            // A driver's own page: the slips he sent, or that are his (the same rule as My fuel).
+            var uid = userId ?? -1;
+            var did = driverId ?? -1;
+            query = query.Where(c => c.CapturedByUserId == uid || c.DriverId == did);
+        }
 
         var raw = await query.Select(c => new Raw
         {
@@ -223,14 +238,15 @@ public sealed class SpendReports(AppDbContext db)
             Amount = c.Amount,
             Category = c.Category,
             Vendor = c.Vendor,
+            TypeKey = c.CaptureType != null ? c.CaptureType.Key : null,
             Status = c.Status,
         }).ToListAsync();
 
         var lines = raw
             .Select(r => new SpendLine(r.Id, r.VehicleId, r.Plate ?? "", r.DriverId, r.Driver,
                 r.EventDate ?? DateOnly.FromDateTime(AppCulture.ToSast(r.CapturedAt)), r.CapturedAt,
-                SpendCalc.CategoryOf(r.Category), Clean(r.Vendor), kind == SpendKind.Fuel ? r.Quantity : null, r.Amount,
-                r.Status == CaptureStatus.NeedsReview))
+                SpendCalc.CategoryOf(r.Category), Clean(r.Vendor), r.TypeKey == FuelKey ? r.Quantity : null, r.Amount,
+                r.Status == CaptureStatus.NeedsReview, r.TypeKey == FuelKey))
             .OrderBy(l => l.Day).ThenBy(l => l.Photo).ThenBy(l => l.CaptureId)
             .ToList();
         return new SpendResult(kind, start, end, lines);
@@ -256,11 +272,17 @@ public static class SpendCsv
         "Date", "Vehicle", "Driver", "Slip", "Status", "Category", "Supplier", "Amount (R)",
     };
 
-    public static string[] HeaderOf(SpendKind kind) => kind == SpendKind.Fuel ? FuelHeader : ExpenseHeader;
+    public static readonly string[] AllHeader = new[]
+    {
+        "Date", "Vehicle", "Driver", "Slip", "Status", "Type", "Category", "Supplier", "Litres", "Amount (R)",
+    };
+
+    public static string[] HeaderOf(SpendKind kind) => kind == SpendKind.Fuel ? FuelHeader : kind == SpendKind.All ? AllHeader : ExpenseHeader;
 
     public static string Build(SpendResult result)
     {
         var fuel = result.Kind == SpendKind.Fuel;
+        var all = result.Kind == SpendKind.All;
         var sb = new StringBuilder();
         sb.Append(string.Join(',', HeaderOf(result.Kind))).Append("\r\n");
         foreach (var l in result.Lines)
@@ -272,10 +294,17 @@ public static class SpendCsv
                 FuelCsv.Text(l.Driver),
                 "#" + l.CaptureId.ToString(CultureInfo.InvariantCulture),
                 FuelCsv.Text(l.Checking ? "Being checked" : "Approved"),
-                FuelCsv.Text(l.Category),
-                FuelCsv.Text(l.Supplier),
             };
-            if (fuel)
+            if (all)
+                cells.Add(l.Fuel ? "Fuel" : "Expense");
+            cells.Add(FuelCsv.Text(l.Category));
+            cells.Add(FuelCsv.Text(l.Supplier));
+            if (all)
+            {
+                cells.Add(FuelCsv.Number(l.Litres));
+                cells.Add(FuelCsv.Number(l.Amount, "0.00"));
+            }
+            else if (fuel)
             {
                 cells.Add(FuelCsv.Number(l.Litres));
                 cells.Add(FuelCsv.Number(l.Amount, "0.00"));

@@ -196,7 +196,7 @@ public class Part8bTests(TestApp app) : IClassFixture<TestApp>
         await SpendFlow.AddAsync(app, companyId, "receipt", truck, cara, ownerId, 5, "Parking", 888, null, null, CaptureStatus.Removed);
         await SpendFlow.AddAsync(app, companyId, "fuel", truck, cara, ownerId, 5, "Diesel", 1234, 100);
 
-        var page = await FuelFlow.HtmlAsync(owner, "/company/reports/expenses");
+        var page = await FuelFlow.HtmlAsync(owner, "/company/reports/expenses?withFuel=0");
         Assert.Contains("data-total>R16 930.00<", page);
         Assert.Contains("data-average>R4 232.50<", page); // four receipts have an amount
         Assert.Contains("data-biggest>Tyres<", page);
@@ -214,21 +214,21 @@ public class Part8bTests(TestApp app) : IClassFixture<TestApp>
         Assert.Contains("data-group=\"No category\"", page);
 
         // A meal with no truck still counts, under No vehicle.
-        var byVehicle = await FuelFlow.HtmlAsync(owner, "/company/reports/expenses?view=vehicle");
+        var byVehicle = await FuelFlow.HtmlAsync(owner, "/company/reports/expenses?withFuel=0&view=vehicle");
         Assert.Matches("(?s)data-group=\"0\".*?data-amount>R180.00<", byVehicle);
         Assert.Matches($"(?s)data-group=\"{truck}\".*?data-amount>R16 750.00<", byVehicle);
-        var byDriver = await FuelFlow.HtmlAsync(owner, "/company/reports/expenses?view=driver");
+        var byDriver = await FuelFlow.HtmlAsync(owner, "/company/reports/expenses?withFuel=0&view=driver");
         Assert.Matches($"(?s)data-group=\"{cara}\".*?data-amount>R12 250.00<", byDriver);
 
         // A category with spaces opens by its name.
-        var detail = await FuelFlow.HtmlAsync(owner, "/company/reports/expenses?detail=Repairs%20and%20parts");
+        var detail = await FuelFlow.HtmlAsync(owner, "/company/reports/expenses?withFuel=0&detail=Repairs%20and%20parts");
         Assert.Contains("data-detail", detail);
         Assert.Contains($"data-slip=\"{e3}\"", detail);
         Assert.Contains("Truck Spares", detail);
         Assert.DoesNotContain($"data-slip=\"{e1}\"", detail);
 
         // CSV: one line per counted receipt; a supplier that starts with = is not run as a formula; no amount stays empty.
-        var csv = await SpendFlow.CsvAsync(owner, "/company/reports/expenses?handler=Csv");
+        var csv = await SpendFlow.CsvAsync(owner, "/company/reports/expenses?handler=Csv&withFuel=0");
         var lines = SpendFlow.CsvLines(csv);
         Assert.Equal(string.Join(',', SpendCsv.ExpenseHeader), lines[0]);
         Assert.Equal(6, lines.Length);
@@ -238,7 +238,7 @@ public class Part8bTests(TestApp app) : IClassFixture<TestApp>
         Assert.Contains($",,,#{e5},Approved,No category,Unknown,", csv);
         Assert.DoesNotContain(",=cmd", csv);
         Assert.DoesNotContain("1234", csv);
-        var download = await owner.GetAsync("/company/reports/expenses?handler=Csv");
+        var download = await owner.GetAsync("/company/reports/expenses?handler=Csv&withFuel=0");
         Assert.StartsWith("expenses-", download.Content.Headers.ContentDisposition?.FileName?.Trim('"') ?? "");
     }
 

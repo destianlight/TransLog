@@ -22,7 +22,10 @@ public abstract class SpendPageModel(AppDbContext db, SpendReports reports, Spen
     public const string ByVehicleView = "vehicle";
     public const string ByDriverView = "driver";
 
-    public SpendKind Kind { get; } = kind;
+    public SpendKind Kind { get; protected set; } = kind;
+
+    /// <summary>True on the Expenses page, which can include the fuel slips ("Include fuel", on by default).</summary>
+    public virtual bool CanToggleFuel => false;
 
     /// <summary>The address of the page, without a query.</summary>
     public abstract string Route { get; }
@@ -55,6 +58,9 @@ public abstract class SpendPageModel(AppDbContext db, SpendReports reports, Spen
     public bool CanCheck => User.IsInRole(Roles.Owner) || User.IsInRole(Roles.Admin) || User.IsInRole(Roles.Capturer);
 
     public bool IsFuel => Kind == SpendKind.Fuel;
+
+    /// <summary>Fuel slips and receipts together.</summary>
+    public bool IsAll => Kind == SpendKind.All;
 
     public static string NormalView(string? view) =>
         string.Equals(view, ByVehicleView, StringComparison.OrdinalIgnoreCase) ? ByVehicleView
@@ -93,7 +99,7 @@ public abstract class SpendPageModel(AppDbContext db, SpendReports reports, Spen
         var months = Result.Months();
         var chart = new
         {
-            kind = IsFuel ? "fuel" : "expense",
+            kind = IsFuel ? "fuel" : IsAll ? "all" : "expense",
             categories = Result.ByCategory()
                 .Where(g => g.Totals.Amount > 0)
                 .Select(g => new { name = g.Name, amount = Math.Round(g.Totals.Amount, 2) })
@@ -114,7 +120,7 @@ public abstract class SpendPageModel(AppDbContext db, SpendReports reports, Spen
     public static string VehicleName(SpendLine l) => l.Vehicle.Length == 0 ? SpendCalc.NoVehicle : l.Vehicle;
 
     /// <summary>A link to this report with the current filters, optionally another view, dates, a line to open, or the CSV handler.</summary>
-    public string Link(string? view = null, string? detail = null, string? handler = null, DateOnly? start = null, DateOnly? end = null)
+    public string Link(string? view = null, string? detail = null, string? handler = null, DateOnly? start = null, DateOnly? end = null, bool? withFuel = null)
     {
         var q = new QueryBuilder();
         if (handler is not null)
@@ -123,6 +129,9 @@ public abstract class SpendPageModel(AppDbContext db, SpendReports reports, Spen
         q.Add("to", FuelFmt.Day(end ?? To));
         if (VehicleId is int v)
             q.Add("vehicleId", v.ToString(CultureInfo.InvariantCulture));
+        // Expenses without fuel is the only state that needs saying; with fuel is the default.
+        if (CanToggleFuel && !(withFuel ?? IsAll))
+            q.Add("withFuel", "0");
         var name = view ?? View;
         if (name != ByCategoryView && handler is null)
             q.Add("view", name);

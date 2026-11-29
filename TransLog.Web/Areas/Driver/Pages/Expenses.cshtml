@@ -1,0 +1,155 @@
+@page "/driver/expenses"
+@using TransLog.Web.Reporting
+@model ExpensesModel
+@{
+    ViewData["Title"] = "My expenses";
+    var total = Model.Result.Total;
+    var fuelLines = Model.Result.Lines.Where(l => l.Fuel).ToList();
+    var fuelTotal = SpendCalc.Total(fuelLines);
+}
+
+<section class="tl-section pt-4">
+    <div class="container" style="max-width: 760px">
+        <p class="tl-eyebrow mb-1">@User.GetCompanyName()</p>
+        <h1 class="tl-h2 mb-3">My expenses</h1>
+
+        <div class="d-flex flex-wrap gap-2 mb-2" data-ranges>
+            @foreach (var r in Model.Ranges)
+            {
+                var active = r.From == Model.From && r.To == Model.To;
+                <a class="btn btn-sm @(active ? "btn-tl" : "btn-outline-secondary")" href="@Model.Link(r.From, r.To)">@r.Label</a>
+            }
+        </div>
+
+        <div class="btn-group btn-group-sm mb-2" role="group" aria-label="Fuel" data-fuel-toggle>
+            <a class="btn @(Model.WithFuel ? "btn-tl" : "btn-outline-secondary")" href="@Model.Link(withFuel: true)">Include fuel</a>
+            <a class="btn @(Model.WithFuel ? "btn-outline-secondary" : "btn-tl")" href="@Model.Link(withFuel: false)">Expenses only</a>
+        </div>
+
+        <form method="get" action="/driver/expenses" class="tl-card mb-3" data-filter>
+            <div class="row g-2 align-items-end">
+                <div class="col-6">
+                    <label class="form-label small mb-1" for="from">From (slip date)</label>
+                    <input class="form-control" type="date" id="from" name="from" value="@FuelFmt.Day(Model.From)" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small mb-1" for="to">To</label>
+                    <input class="form-control" type="date" id="to" name="to" value="@FuelFmt.Day(Model.To)" />
+                </div>
+                @if (!Model.WithFuel)
+                {
+                    <input type="hidden" name="withFuel" value="0" />
+                }
+                <div class="col-12"><button class="btn btn-tl w-100" type="submit">Show</button></div>
+            </div>
+        </form>
+
+        @if (!Model.HasDriver)
+        {
+            <div class="tl-card"><p class="mb-0">Your login is not linked to a driver. Ask your company to check your driver details.</p></div>
+        }
+        else
+        {
+            @if (total.Checking > 0)
+            {
+                <div class="alert alert-info small" data-checking>
+                    @(total.Checking == 1 ? "1 of your slips is" : total.Checking + " of your slips are") still being checked by the office. @(total.Checking == 1 ? "It counts" : "They count") now and may change.
+                </div>
+            }
+            @if (total.NoAmount > 0)
+            {
+                <div class="alert alert-warning small" data-noamount>
+                    @(total.NoAmount == 1 ? "1 slip has" : total.NoAmount + " slips have") no amount, so the rand figures leave @(total.NoAmount == 1 ? "it" : "them") out.
+                </div>
+            }
+
+            @if (total.Slips == 0)
+            {
+                <div class="tl-card" data-empty>
+                    <p class="mb-1">No slips of yours are counted for these dates.</p>
+                    <p class="small text-body-secondary mb-0">Only slips being checked or approved count. Removed and rejected slips never do.</p>
+                </div>
+            }
+            else
+            {
+                <div class="row g-2 mb-3" data-tiles>
+                    <div class="col-6"><div class="tl-card p-2"><div class="small text-body-secondary">Total spent</div><div class="fs-4 fw-semibold" data-total>@FuelFmt.Rand(total.Amount)</div></div></div>
+                    <div class="col-6"><div class="tl-card p-2"><div class="small text-body-secondary">Slips</div><div class="fs-4 fw-semibold" data-slips>@total.Slips</div></div></div>
+                </div>
+
+                @if (Model.WithFuel && fuelLines.Count > 0)
+                {
+                    <p class="small mb-3" data-fuelshare>Includes fuel: <strong>@FuelFmt.Rand(fuelTotal.Amount)</strong> (@SpendCalc.Percent(fuelTotal.Amount, total.Amount) of the total).</p>
+                }
+
+                <div class="tl-card mb-3">
+                    <h2 class="h6">Share per category</h2>
+                    <div class="tl-chart tl-chart-sm"><canvas id="chartCategory" aria-label="My spending per category"></canvas></div>
+                </div>
+
+                <div class="tl-card p-0 mb-3">
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0" data-groups>
+                            <thead>
+                                <tr><th>Category</th><th class="text-end">Slips</th><th class="text-end">Amount</th><th class="text-end">Share</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var g in Model.Groups)
+                                {
+                                    <tr data-group="@g.Key">
+                                        <td>@g.Name</td>
+                                        <td class="text-end">@g.Totals.Slips</td>
+                                        <td class="text-end fw-semibold" data-amount>@FuelFmt.Rand(g.Totals.Amount)</td>
+                                        <td class="text-end">@SpendCalc.Percent(g.Totals.Amount, total.Amount)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="tl-card p-0 mb-4">
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0" data-slips-list>
+                            <thead>
+                                <tr><th>Date</th><th>Category</th><th>Vehicle</th><th class="text-end">Amount</th><th></th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var l in Model.Result.Lines.OrderByDescending(x => x.Day).ThenByDescending(x => x.Photo).ThenByDescending(x => x.CaptureId))
+                                {
+                                    <tr data-slip="@l.CaptureId">
+                                        <td class="text-nowrap"><a href="/driver/slips/@l.CaptureId">@FuelFmt.Day(l.Day)</a></td>
+                                        <td>@l.Category</td>
+                                        <td>@(l.Vehicle.Length == 0 ? "–" : l.Vehicle)</td>
+                                        <td class="text-end fw-semibold">@FuelFmt.Rand(l.Amount)</td>
+                                        <td class="text-nowrap">
+                                            @if (l.Checking)
+                                            {
+                                                <span class="badge text-bg-secondary" data-checking-badge>Being checked</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+
+            <details class="small text-body-secondary mb-4">
+                <summary>How this is worked out</summary>
+                <ul class="mt-2">
+                    <li>Your own expense receipts@(Model.WithFuel ? " and fuel slips" : ""), by the date printed on the slip.</li>
+                    <li>Removed and rejected slips never count. Slips still being checked count, and are marked.</li>
+                    <li>Amounts are as printed on the slip, VAT included. A slip with no amount is counted but adds no rand.</li>
+                </ul>
+            </details>
+        }
+    </div>
+</section>
+
+@section Scripts {
+    <script type="application/json" id="spendChartData">@Html.Raw(Model.ChartJson)</script>
+    <script src="~/resources/lib-chart.min.js" asp-append-version="true"></script>
+    <script src="~/resources/page-reports.js" asp-append-version="true"></script>
+}
