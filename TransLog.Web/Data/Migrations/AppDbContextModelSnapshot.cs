@@ -491,6 +491,14 @@ namespace TransLog.Web.Data.Migrations
                     b.Property<int>("CapturedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<string>("Category")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("CategorySuggestion")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<DateTime?>("ChecksAt")
                         .HasColumnType("datetime2");
 
@@ -523,6 +531,9 @@ namespace TransLog.Web.Data.Migrations
                         .HasPrecision(12, 1)
                         .HasColumnType("decimal(12,1)");
 
+                    b.Property<string>("PhotoChecksJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<decimal?>("Quantity")
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
@@ -541,6 +552,12 @@ namespace TransLog.Web.Data.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<int?>("RemovedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ReplacedByCaptureId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RetakeOfCaptureId")
                         .HasColumnType("int");
 
                     b.Property<string>("ReviewNote")
@@ -599,6 +616,8 @@ namespace TransLog.Web.Data.Migrations
                     b.HasIndex("CompanyId", "EventDate");
 
                     b.HasIndex("Status", "AiNextTryAt");
+
+                    b.HasIndex("CompanyId", "CaptureTypeId", "Category");
 
                     b.HasIndex("CompanyId", "DriverId", "CapturedAt");
 
@@ -782,6 +801,10 @@ namespace TransLog.Web.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("CategoriesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int>("CurrentVersion")
                         .HasColumnType("int");
 
@@ -860,6 +883,10 @@ namespace TransLog.Web.Data.Migrations
 
                     b.Property<int>("CaptureTypeId")
                         .HasColumnType("int");
+
+                    b.Property<string>("CategoriesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("CompanyIds")
                         .IsRequired()
@@ -1094,6 +1121,52 @@ namespace TransLog.Web.Data.Migrations
                     b.HasIndex("CompanyId", "VehicleId", "LinkedAt");
 
                     b.ToTable("DriverVehicleLinks");
+                });
+
+            modelBuilder.Entity("TransLog.Web.Data.PhotoCheck", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AskRetake")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Question")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TypeKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("UpdatedByUserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "TypeKey");
+
+                    b.ToTable("PhotoChecks");
                 });
 
             modelBuilder.Entity("TransLog.Web.Data.PlatformSetting", b =>
@@ -1476,6 +1549,15 @@ namespace TransLog.Web.Data.Migrations
                     b.Navigation("Driver");
 
                     b.Navigation("Vehicle");
+                });
+
+            modelBuilder.Entity("TransLog.Web.Data.PhotoCheck", b =>
+                {
+                    b.HasOne("TransLog.Web.Data.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TransLog.Web.Data.PlatformSetting", b =>
