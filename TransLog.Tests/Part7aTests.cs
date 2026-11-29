@@ -162,7 +162,9 @@ public class Part7aTests(TestApp app) : IClassFixture<TestApp>
 
         // The edit page shows the categories box, and History the list.
         var sys = await _s.AdminAsync();
-        Assert.Contains("data-tl-categories>Diesel\nPetrol\nAdBlue\nOil", await HtmlAsync(sys, $"/sysadmin/prompts/edit/{fuel.Id}"));
+        // Razor encodes the line breaks (&#xA;), so the page is decoded first.
+        Assert.Contains("data-tl-categories>Diesel\nPetrol\nAdBlue\nOil",
+            System.Net.WebUtility.HtmlDecode(await HtmlAsync(sys, $"/sysadmin/prompts/edit/{fuel.Id}")));
         Assert.Contains("Diesel, Petrol, AdBlue, Oil", await HtmlAsync(sys, $"/sysadmin/prompts/history/{fuel.Id}"));
     }
 
