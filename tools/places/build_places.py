@@ -15,7 +15,7 @@ ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified"
          "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
 PLACES = {"city", "town", "village", "hamlet", "suburb", "neighbourhood", "quarter",
           "locality", "isolated_dwelling", "farm"}
-ADMIN_LEVELS = {"4", "5", "6"}   # South Africa: province, district, local municipality
+ADMIN_LEVELS = {"4", "5", "6", "7"}   # South Africa: 4 province, 6 district or metro, 7 local municipality
 
 TESTS = []
 for part in TESTS_ARG.replace(" ", "").split(";"):
@@ -80,6 +80,7 @@ class Handler(osmium.SimpleHandler):
         self.rw, self.pw, self.aw = rw, pw, aw
         self.n_roads = self.n_places = self.n_areas = 0
         self.test_roads, self.places, self.test_areas = [], [], []
+        self.by_type, self.road_chars = {}, 0
 
     def node(self, n):
         p, name = n.tags.get("place"), n.tags.get("name")
@@ -101,13 +102,15 @@ class Handler(osmium.SimpleHandler):
         for nd in w.nodes:
             if not nd.location.valid():
                 continue
-            p = (round(nd.location.lon, 6), round(nd.location.lat, 6))
+            p = (round(nd.location.lon, 5), round(nd.location.lat, 5))  # about 1 m
             if not pts or pts[-1] != p:
                 pts.append(p)
         if len(pts) < 2:
             return
         self.rw.writerow([w.id, h, name, ref, f"LINESTRING({wkt_pts(pts)})"])
         self.n_roads += 1
+        self.by_type[h] = self.by_type.get(h, 0) + 1
+        self.road_chars += len(name) + len(ref) + 12 * len(pts)
         if TESTS and any(near_test(x, y) for x, y in pts[:: max(1, len(pts) // 20)] + [pts[-1]]):
             self.test_roads.append((h, name, ref, pts))
 
@@ -153,6 +156,7 @@ info = {
     "data_date": DATA_DATE,
     "built_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "counts": {"roads": h.n_roads, "places": h.n_places, "areas": h.n_areas},
+    "roads_by_type": dict(sorted(h.by_type.items(), key=lambda kv: -kv[1])),
     "bytes": sizes,
     "format": "CSV, UTF-8, gzip; WKT in lon lat order (SRID 4326)",
     "attribution": "© OpenStreetMap contributors",
@@ -167,7 +171,11 @@ lines = [f"## Places data: {REGION}", "",
          "| File | Rows | Size (gzip) |", "| --- | --- | --- |",
          f"| roads.csv.gz | {h.n_roads:,} | {mb(sizes['roads.csv.gz'])} |",
          f"| places.csv.gz | {h.n_places:,} | {mb(sizes['places.csv.gz'])} |",
-         f"| areas.csv.gz | {h.n_areas:,} | {mb(sizes['areas.csv.gz'])} |", ""]
+         f"| areas.csv.gz | {h.n_areas:,} | {mb(sizes['areas.csv.gz'])} |", "",
+         f"Road text unpacked: about {mb(h.road_chars)}", "",
+         "| Road type | Rows |", "| --- | --- |"]
+lines += [f"| {k} | {v:,} |" for k, v in sorted(h.by_type.items(), key=lambda kv: -kv[1])]
+lines.append("")
 for la, lo in TESTS:
     lines.append(f"### Test point {la:.6f},{lo:.6f}")
     rs = sorted(((seg_dist(la, lo, pts), hw, nm, rf) for hw, nm, rf, pts in h.test_roads))[:3]
