@@ -41,9 +41,12 @@
         }
 
         @* Part 9h: page-driver-app.js shows this only when the phone offers to install the app. *@
-        <div class="tl-card mb-3 d-flex align-items-center justify-content-between gap-3" id="tlInstall" hidden>
-            <span>Install TransLog on this phone</span>
-            <button type="button" class="btn btn-tl" id="tlInstallBtn">Install</button>
+        @* The layout classes sit on an inner div: .d-flex is !important and would beat the hidden attribute (fix 1). *@
+        <div class="tl-card mb-3" id="tlInstall" hidden>
+            <div class="d-flex align-items-center justify-content-between gap-3">
+                <span>Install TransLog on this phone</span>
+                <button type="button" class="btn btn-tl" id="tlInstallBtn">Install</button>
+            </div>
         </div>
 
         <div class="d-grid gap-3">

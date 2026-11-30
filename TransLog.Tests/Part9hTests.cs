@@ -147,6 +147,11 @@ public class Part9hTests(TestApp app) : IClassFixture<TestApp>
         Assert.Contains("name=\"tl-version\"", home);
         Assert.Contains("/resources/page-driver-app", home);
         Assert.Contains("id=\"tlInstall\" hidden", home);           // the Install box, shown only when the phone offers it
+        // Fix 1: a display utility such as d-flex on the same element beats the hidden attribute (it is !important).
+        var installTag = Regex.Match(home, "<div[^>]*id=\"tlInstall\"[^>]*>").Value;
+        Assert.NotEmpty(installTag);
+        Assert.DoesNotContain("d-flex", installTag);
+        Assert.DoesNotContain("d-grid", installTag);
 
         // A driver's other pages (My account is outside /driver) are dark too.
         var account = await HtmlAsync(await phone.GetAsync("/account"));
