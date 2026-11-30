@@ -10,7 +10,7 @@ namespace TransLog.Web.Areas.CompanyArea.Pages.Notes;
 
 /// <summary>
 /// Part 9a: the company's notes for every office role. New (unviewed) notes first, then newest first; 25 per page.
-/// Chips All / New / Removed (Part 9b: AI remarks); filters category, vehicle, driver and slip. A live message shows "New notes · Show".
+/// Chips All / New / Removed (Part 9b: AI remarks; Part 9e: Steps missing); filters category, vehicle, driver and slip. A live message shows "New notes · Show".
 /// </summary>
 public class IndexModel(NoteService notes, NoteSetup setup) : PageModel
 {
@@ -37,6 +37,9 @@ public class IndexModel(NoteService notes, NoteSetup setup) : PageModel
     /// <summary>Part 9b: notes (not removed) with a photo the AI did not confirm or was unsure about.</summary>
     public int Remarks { get; private set; }
 
+    /// <summary>Part 9e: driver notes (not removed) sent without some of their category's required steps.</summary>
+    public int Missing { get; private set; }
+
     private static readonly System.Linq.Expressions.Expression<Func<Note, bool>> Remarked = n =>
         n.RemovedAt == null && n.Attachments.Any(a => (a.AiResult == NoteCheckResult.NotConfirmed || a.AiResult == NoteCheckResult.Unsure)
             // Part 9b2: a No from the driver, or a Confirmed retake, settles the remark (NoteCheckRules.CountsAsRemark).
@@ -57,7 +60,7 @@ public class IndexModel(NoteService notes, NoteSetup setup) : PageModel
 
     public async Task OnGetAsync(string? show, int? category, int? vehicleId, int? driverId, int? slip, int p = 1)
     {
-        Show = show is "new" or "removed" or "ai" ? show : "all";
+        Show = show is "new" or "removed" or "ai" or "missing" ? show : "all";
         CategoryId = category is > 0 ? category : null;
         VehicleId = vehicleId is > 0 ? vehicleId : null;
         DriverId = driverId is > 0 ? driverId : null;
@@ -70,6 +73,7 @@ public class IndexModel(NoteService notes, NoteSetup setup) : PageModel
             "new" => query.Where(n => n.RemovedAt == null && n.ViewedAt == null),
             "removed" => query.Where(n => n.RemovedAt != null),
             "ai" => query.Where(Remarked),
+            "missing" => query.Where(n => n.RemovedAt == null && n.MissingCount > 0),
             _ => query.Where(n => n.RemovedAt == null),
         };
         if (CategoryId is int c)
@@ -91,6 +95,7 @@ public class IndexModel(NoteService notes, NoteSetup setup) : PageModel
 
         Unviewed = await notes.UnviewedAsync();
         Remarks = await notes.Visible(User).Where(Remarked).CountAsync();
+        Missing = await notes.Visible(User).CountAsync(n => n.RemovedAt == null && n.MissingCount > 0);
         if (User.GetCompanyId() is int companyId)
             await setup.EnsureDefaultsAsync(companyId);
         CategoryChoices = (await setup.CategoriesAsync(activeOnly: false))

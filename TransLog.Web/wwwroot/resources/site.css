@@ -415,7 +415,10 @@ a.tl-avatar-link .tl-avatar-edit {
 
 /* Part 9a: notes. */
 .tl-note-thumb { width: 64px; height: 64px; object-fit: cover; display: block; }
-.tl-note-cam, .tl-note-video { max-height: 60vh; object-fit: contain; display: block; }
+.tl-note-video { max-height: 60vh; object-fit: contain; display: block; }
+.tl-note-cam-box { position: fixed; inset: 0; z-index: 1060; background: #000; display: flex; flex-direction: column; }
+.tl-note-cam { flex: 1 1 auto; min-height: 0; width: 100%; object-fit: contain; display: block; background: #000; }
+.tl-note-step-done { border-color: var(--bs-success) !important; }
 .tl-note-empty { display: flex; align-items: center; justify-content: center; background: var(--bs-tertiary-bg); color: var(--bs-secondary-color); font-size: 1.4rem; }
 .tl-note-new { border-left: 4px solid #F97316; }
 .tl-note-new .fw-semibold { font-weight: 700 !important; }

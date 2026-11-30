@@ -1,8 +1,17 @@
 // Part 9b: Test a photo on Note categories. Pick a photo (camera or gallery); it is shrunk like a note photo (longest
-// side 1600 px, JPEG 0.8) and sent to ?handler=Test with the step's name and insight as typed (or, for a free photo,
-// only the category). The answer (a piece of HTML) is shown under the button. Nothing is stored.
+// side 1600 px, JPEG 0.8) and sent to ?handler=Test with the step's name and insight as typed. The answer (a piece of
+// HTML) is shown under the button. Nothing is stored.
+// Part 9e: the AI insight is only for photo steps: it hides when another kind is chosen (Save keeps it only for photos).
+// No more "Test a free photo".
 (function () {
     'use strict';
+    document.addEventListener('change', function (e) {
+        var sel = e.target.closest && e.target.closest('[data-kind-select]');
+        if (!sel) return;
+        var form = sel.closest('form'), box = form && form.querySelector('[data-photo-only]');
+        if (box) box.hidden = sel.value !== '0';
+    });
+
     var file = document.getElementById('noteTestFile');
     if (!file) return;
     var MAX_EDGE = 1600, QUALITY = 0.8, current = null;
@@ -25,7 +34,7 @@
     function show(box, html) { box.innerHTML = html; box.hidden = false; }
 
     document.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-test-step],[data-test-free]');
+        var b = e.target.closest('[data-test-step]');
         if (!b) return;
         e.preventDefault();
         current = b;
@@ -39,15 +48,11 @@
         var holder = b.closest('form') || b.parentElement;
         var box = holder.querySelector('[data-test-result]');
         var data = new FormData();
-        if (b.hasAttribute('data-test-step')) {
-            data.append('categoryId', b.getAttribute('data-category-id'));
-            data.append('stepId', b.getAttribute('data-test-step'));
-            var name = holder.querySelector('[name="name"]'), insight = holder.querySelector('[name="insight"]');
-            data.append('name', name ? name.value : '');
-            data.append('insight', insight ? insight.value : '');
-        } else {
-            data.append('categoryId', b.getAttribute('data-test-free'));
-        }
+        data.append('categoryId', b.getAttribute('data-category-id'));
+        data.append('stepId', b.getAttribute('data-test-step'));
+        var name = holder.querySelector('[name="name"]'), insight = holder.querySelector('[name="insight"]');
+        data.append('name', name ? name.value : '');
+        data.append('insight', insight ? insight.value : '');
         b.disabled = true;
         show(box, '<div class="small text-body-secondary">Asking the AI…</div>');
         shrink(f).then(function (blob) {

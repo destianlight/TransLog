@@ -9,9 +9,9 @@ using TransLog.Web.Notes;
 namespace TransLog.Tests;
 
 /// <summary>
-/// Part 9b1: the AI checks drivers' note photos in the background (a plan photo against its step's insight; a free photo
-/// is matched to a step first), the office and the driver see the answer, AI reads shows the cost, and Test a photo on
-/// Note categories answers without storing anything. The fake AI answers (no paid calls); checks are run by calling the
+/// Part 9b1: the AI checks drivers' note photos in the background (a plan photo against its step's insight; Part 9e: free
+/// photos are no longer matched to a step), the office and the driver see the answer, AI reads shows the cost, and Test a
+/// photo on Note categories answers without storing anything. The fake AI answers (no paid calls); checks are run by calling the
 /// worker's job directly.
 /// </summary>
 public class Part9b1Tests(FakeAiApp f) : IClassFixture<FakeAiApp>
@@ -59,46 +59,45 @@ public class Part9b1Tests(FakeAiApp f) : IClassFixture<FakeAiApp>
     }
 
     [Fact]
-    public async Task A_plan_photo_is_checked_against_its_insight_and_a_free_photo_is_matched_to_a_step_first()
+    public async Task A_plan_photo_is_checked_against_its_insight_and_a_free_photo_is_not_checked()
     {
         f.Fake.Reset();
-        f.Fake.Answer = (_, prompt) => FakeVisionClient.Ok(IsPlan(prompt) ? PlanAnswer : FreeAnswer, 900, 0, 40);
+        f.Fake.Answer = (_, prompt) => FakeVisionClient.Ok(prompt.Contains("Trailer from the back", StringComparison.Ordinal) ? FreeAnswer : PlanAnswer, 900, 0, 40);
         var (owner, load, steps) = await CompanyAsync("Note Check One", "owner@notecheck-one.test");
         await NoteFlow.AddDriverWithLoginAsync(f.App, owner, "Sipho", "Checkone", "0829910001");
         var phone = await _s.LoginAsync("0829910001", "driver1");
 
-        // The side (insight), the seat (no insight) and a free photo.
+        // The side and the back (insights), the seat (no insight) and a free photo.
         var noteId = await NoteFlow.SendOkAsync(phone, false, new() { ["categoryId"] = load.ToString(), ["text"] = "Load checked" },
             new NoteFlow.Photo(TestJpeg.Make(1200, 900), steps[0]),
+            new NoteFlow.Photo(TestJpeg.Make(1200, 900), steps[1]),
             new NoteFlow.Photo(TestJpeg.Make(1200, 900), steps[2]),
             new NoteFlow.Photo(TestJpeg.Make(900, 1200)));
         var photos = await PhotosAsync(noteId);
         Assert.Equal(NoteCheckResult.Waiting, photos[0].AiResult);
         Assert.Equal("Trailer from the side", photos[0].AiStepName);
         Assert.Equal("The side curtain is closed.", photos[0].AiInsight);
-        Assert.Null(photos[1].AiResult); // no insight: nothing to check, no cost
-        Assert.Equal(NoteCheckResult.Waiting, photos[2].AiResult);
+        Assert.Equal(NoteCheckResult.Waiting, photos[1].AiResult);
+        Assert.Null(photos[2].AiResult); // no insight: nothing to check, no cost
+        Assert.Null(photos[3].AiResult); // Part 9e: an extra photo is not matched to a step, so not checked
+        Assert.Null(photos[3].StepId);
 
         // The waiting box on the page while the AI works.
         Assert.Contains("data-note-live=\"" + noteId + "\"", await NoteFlow.HtmlAsync(phone, "/driver/notes/" + noteId));
 
         Assert.Equal(NoteCheckResult.Confirmed, await CheckAsync(f.Ai.Services, photos[0].Id));
-        Assert.Equal(NoteCheckResult.NotConfirmed, await CheckAsync(f.Ai.Services, photos[2].Id));
-        Assert.Null(await CheckAsync(f.Ai.Services, photos[1].Id)); // never waiting
+        Assert.Equal(NoteCheckResult.NotConfirmed, await CheckAsync(f.Ai.Services, photos[1].Id));
+        Assert.Null(await CheckAsync(f.Ai.Services, photos[2].Id)); // never waiting
+        Assert.Null(await CheckAsync(f.Ai.Services, photos[3].Id));
 
-        // One upload and one call per photo; the note_check prompt is the system message.
+        // One upload and one call per checked photo; the note_check prompt is the system message.
         Assert.Equal(2, f.Fake.Uploaded.Count);
         Assert.Equal(2, f.Fake.Deleted.Count);
         var seed = PromptSeeds.All().Single(s => s.Key == PromptRules.NoteCheckKey).Prompt;
         Assert.All(f.Fake.Asked, a => Assert.Equal(seed, a.System));
-        var plan = f.Fake.Asked.Single(a => IsPlan(a.Prompt)).Prompt;
-        Assert.Contains("Trailer from the side. It must show: The side curtain is closed.", plan);
-        // The free photo is matched only to the plan's steps that have an insight and are not taken yet.
-        var free = f.Fake.Asked.Single(a => !IsPlan(a.Prompt)).Prompt;
-        Assert.Contains("- s1: Load covered › Trailer from the back. It must show: The back flap is closed and strapped.", free);
-        Assert.DoesNotContain("Trailer from the side", free);
-        Assert.DoesNotContain("Driver's seat", free);
-        Assert.DoesNotContain("Front left tyre", free);
+        Assert.All(f.Fake.Asked, a => Assert.True(IsPlan(a.Prompt)));
+        Assert.Contains(f.Fake.Asked, a => a.Prompt.Contains("Trailer from the side. It must show: The side curtain is closed.", StringComparison.Ordinal));
+        Assert.Contains(f.Fake.Asked, a => a.Prompt.Contains("Trailer from the back. It must show: The back flap is closed and strapped.", StringComparison.Ordinal));
 
         photos = await PhotosAsync(noteId);
         Assert.Equal("The side curtain is closed.", photos[0].AiReason);
@@ -108,11 +107,10 @@ public class Part9b1Tests(FakeAiApp f) : IClassFixture<FakeAiApp>
         Assert.NotNull(photos[0].AiReadAt);
         Assert.Equal(1, photos[0].AiPromptVersion);
         Assert.Null(photos[0].AiLockedUntil);
-        Assert.Equal(steps[1], photos[2].AiStepId);
-        Assert.Equal(load, photos[2].AiCategoryId);
-        Assert.Equal("Load covered › Trailer from the back", photos[2].AiStepName);
-        Assert.Null(photos[2].StepId); // 9b2 asks the driver before the photo takes the step
-        Assert.Equal("The back flap is open.", photos[2].AiReason);
+        Assert.Equal(steps[1], photos[1].AiStepId);
+        Assert.Equal(load, photos[1].AiCategoryId);
+        Assert.Equal("Trailer from the back", photos[1].AiStepName);
+        Assert.Equal("The back flap is open.", photos[1].AiReason);
 
         // The office sees the answers under the photos, and no cost.
         var office = await NoteFlow.HtmlAsync(owner, "/company/notes/" + noteId);
@@ -120,10 +118,10 @@ public class Part9b1Tests(FakeAiApp f) : IClassFixture<FakeAiApp>
         Assert.Contains("data-result=\"notconfirmed\"", office);
         Assert.Contains("Not confirmed", office);
         Assert.Contains("The back flap is open.", office);
-        Assert.Contains("Looks like Load covered", office);
+        Assert.DoesNotContain("Looks like", office);
         Assert.DoesNotContain("data-note-live", office);
         Assert.DoesNotContain("R0.0", office);
-        Assert.Equal(2, Regex.Matches(office, "data-note-check=").Count); // the seat photo shows nothing
+        Assert.Equal(2, Regex.Matches(office, "data-note-check=").Count); // the seat photo and the extra photo show nothing
 
         // The list marks it and the AI remarks chip finds it.
         var list = await NoteFlow.HtmlAsync(owner, "/company/notes");
@@ -141,7 +139,7 @@ public class Part9b1Tests(FakeAiApp f) : IClassFixture<FakeAiApp>
         var admin = await _s.AdminAsync();
         var reads = await NoteFlow.HtmlAsync(admin, "/sysadmin/aireads");
         Assert.Contains("data-note-photo-check=\"" + photos[0].Id + "\"", reads);
-        Assert.Contains("data-note-photo-check=\"" + photos[2].Id + "\"", reads);
+        Assert.Contains("data-note-photo-check=\"" + photos[1].Id + "\"", reads);
         Assert.Contains("The back flap is open.", reads);
         Assert.Contains("note_check v1", reads);
         Assert.DoesNotContain("/files/note/", reads);
@@ -149,7 +147,7 @@ public class Part9b1Tests(FakeAiApp f) : IClassFixture<FakeAiApp>
     }
 
     [Fact]
-    public async Task A_free_photo_is_matched_only_to_the_notes_own_plan_and_shows_nothing_when_it_matches_no_step()
+    public async Task An_extra_photo_is_not_matched_to_a_step_any_more()
     {
         f.Fake.Reset();
         f.Fake.Answer = (_, _) => FakeVisionClient.Ok("{\"step\": null, \"match\": null, \"result\": null, \"reason\": null}");
@@ -161,16 +159,14 @@ public class Part9b1Tests(FakeAiApp f) : IClassFixture<FakeAiApp>
         var none = await NoteFlow.SendOkAsync(phone, false, new() { ["text"] = "Something on the road" }, new NoteFlow.Photo(TestJpeg.Make(900, 1200)));
         Assert.Null(Assert.Single(await PhotosAsync(none)).AiResult);
 
+        // Part 9e: an extra photo on a note whose category has steps is just an extra photo: no AI call.
         var noteId = await NoteFlow.SendOkAsync(phone, false, new() { ["categoryId"] = load.ToString() }, new NoteFlow.Photo(TestJpeg.Make(900, 1200)));
         var photo = Assert.Single(await PhotosAsync(noteId));
-        Assert.Equal(NoteCheckResult.Waiting, photo.AiResult);
-        Assert.Equal(NoteCheckResult.NoMatch, await CheckAsync(f.Ai.Services, photo.Id));
-        var asked = Assert.Single(f.Fake.Asked).Prompt;
-        Assert.Contains("Load covered › Trailer from the side", asked);
-        Assert.Contains("Load covered › Trailer from the back", asked);
-        Assert.DoesNotContain("Front left tyre", asked);
+        Assert.Null(photo.AiResult);
+        Assert.Null(await CheckAsync(f.Ai.Services, photo.Id));
+        Assert.Empty(f.Fake.Asked);
 
-        // No match: just an extra photo, nothing shown.
+        // Nothing shown.
         Assert.DoesNotContain("data-note-check=", await NoteFlow.HtmlAsync(owner, "/company/notes/" + noteId));
         Assert.DoesNotContain("data-ai-remarks", await NoteFlow.HtmlAsync(owner, "/company/notes"));
     }
@@ -239,7 +235,7 @@ public class Part9b1Tests(FakeAiApp f) : IClassFixture<FakeAiApp>
 
         var setup = await NoteFlow.HtmlAsync(owner, "/company/notes/setup");
         Assert.Contains("data-test-step=\"" + steps[0] + "\"", setup);
-        Assert.Contains("data-test-free=\"" + load + "\"", setup);
+        Assert.DoesNotContain("data-test-free", setup); // Part 9e: no free photo test
         Assert.Contains("/resources/page-note-setup", setup);
 
         async Task<string> TestAsync(Dictionary<string, string> fields, bool withPhoto = true)
@@ -268,19 +264,14 @@ public class Part9b1Tests(FakeAiApp f) : IClassFixture<FakeAiApp>
         Assert.Contains("Tests left today: 29", answer);
         Assert.Contains("Side. It must show: The tarp is tied down.", Assert.Single(f.Fake.Asked).Prompt);
 
-        // A free photo: the AI picks the step.
-        answer = await TestAsync(new() { ["categoryId"] = load.ToString() });
-        Assert.Contains("data-test-answer=\"notconfirmed\"", answer);
-        Assert.Contains("Looks like: Trailer from the side", answer);
-
         // No insight typed: no call.
         answer = await TestAsync(new() { ["categoryId"] = load.ToString(), ["stepId"] = steps[2].ToString(), ["insight"] = " " });
         Assert.Contains("Write the AI insight first", answer);
-        Assert.Equal(2, f.Fake.Asked.Count);
+        Assert.Single(f.Fake.Asked);
 
-        // Nothing was stored: no notes, no photos; two tests in the company's Activity.
+        // Nothing was stored: no notes, no photos; one test in the company's Activity.
         Assert.Equal(0, await NoteFlow.InDbAsync(f.App, db => db.Notes.IgnoreQueryFilters().CountAsync(n => n.CompanyId == companyId)));
-        Assert.Equal(2, await NoteFlow.InDbAsync(f.App, db => db.AuditLogs.IgnoreQueryFilters().CountAsync(a => a.CompanyId == companyId && a.Action == NoteCheckRules.TestAction)));
+        Assert.Equal(1, await NoteFlow.InDbAsync(f.App, db => db.AuditLogs.IgnoreQueryFilters().CountAsync(a => a.CompanyId == companyId && a.Action == NoteCheckRules.TestAction)));
         Assert.DoesNotContain("R0.0", answer);
 
         // Once the day's tests are used up, no more calls.
@@ -292,7 +283,7 @@ public class Part9b1Tests(FakeAiApp f) : IClassFixture<FakeAiApp>
         });
         answer = await TestAsync(new() { ["categoryId"] = load.ToString(), ["stepId"] = steps[0].ToString(), ["insight"] = "The tarp is tied down." });
         Assert.Contains("used up", answer);
-        Assert.Equal(2, f.Fake.Asked.Count);
+        Assert.Single(f.Fake.Asked);
     }
 }
 

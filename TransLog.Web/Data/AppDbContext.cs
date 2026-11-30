@@ -58,6 +58,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
 
     public DbSet<NoteStep> NoteSteps => Set<NoteStep>();
 
+    public DbSet<NoteAnswer> NoteAnswers => Set<NoteAnswer>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
@@ -299,6 +301,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
             e.HasIndex(a => a.RetakeOfId).IsUnique().HasFilter("[RetakeOfId] IS NOT NULL");
         });
 
+        // Part 9e: answers to location, text and Yes/No steps.
+        b.Entity<NoteAnswer>(e =>
+        {
+            e.HasOne(a => a.Note)
+                .WithMany(n => n.Answers)
+                .HasForeignKey(a => new { a.CompanyId, a.NoteId })
+                .HasPrincipalKey(n => new { n.CompanyId, n.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.Property(a => a.Latitude).HasPrecision(9, 6);
+            e.Property(a => a.Longitude).HasPrecision(9, 6);
+            e.HasIndex(a => new { a.CompanyId, a.NoteId });
+        });
+
         // ---- AI prompts and capture types (Part 5a1) ----
         // Platform tables managed by SysAdmins: no tenant filter. Only one Global entry per key (the database checks it too).
         b.Entity<CaptureType>(e =>
@@ -368,6 +383,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
         b.Entity<NoteAttachment>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
         b.Entity<NoteCategory>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
         b.Entity<NoteStep>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId);
+        b.Entity<NoteAnswer>().HasQueryFilter(x => x.CompanyId == CurrentCompanyId); // Part 9e
     }
 }
 

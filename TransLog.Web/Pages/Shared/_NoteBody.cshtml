@@ -5,7 +5,8 @@
    photo (badge and reason; "Looks like …" for a free photo the AI matched to a step). Part 9b2: the driver's question
    "This looks like <step>. Is it?" and "Take it again?" (page-note-answer.js), and both sides see his answer and retake.
    Part 9c: voice notes, played in the browser (the file address allows playing from any point). Part 9d: the video,
-   played in the page with its still picture. *@
+   played in the page with its still picture. Part 9e: the answers to location, text and Yes/No steps, the step names of
+   voice notes and videos taken in a step, and "Not done: …" for required steps a driver's note was sent without. *@
 @{
     var n = Model.Note;
     var inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -52,6 +53,40 @@
     </dl>
 </div>
 
+@if (n.MissingCount > 0)
+{
+    <div class="alert alert-danger py-2 small mb-3" data-note-missing="@n.MissingCount">
+        @Icons.Svg("exclamation-triangle") <strong>@(Model.ForDriver ? "Sent without: " : "Not done: ")</strong>@n.MissingSteps
+    </div>
+}
+
+@if (Model.Answers.Count > 0)
+{
+    <div class="tl-card p-3 mb-3" data-note-answers="@Model.Answers.Count">
+        <div class="fw-semibold mb-2">Steps</div>
+        <dl class="row small mb-0">
+            @foreach (var a in Model.Answers)
+            {
+                <dt class="col-5 fw-normal text-body-secondary">@Icons.Svg(NoteRules.KindIcon(a.Kind)) @a.StepName</dt>
+                <dd class="col-7 mb-1" data-note-answer="@a.StepId">
+                    @if (a.Kind == NoteStepKind.Location && a.Latitude is decimal aLat && a.Longitude is decimal aLng)
+                    {
+                        <a href="@("https://www.google.com/maps?q=" + aLat.ToString(inv) + "," + aLng.ToString(inv))" target="_blank" rel="noopener">On the map</a>@(a.Accuracy is int aAcc ? " (±" + aAcc + " m)" : "")
+                    }
+                    else if (a.YesNo is bool yn)
+                    {
+                        <span class="badge @(yn ? "text-bg-success" : "text-bg-secondary")">@NoteRules.YesNo(yn)</span>
+                    }
+                    else
+                    {
+                        <span class="tl-note-text">@a.Text</span>
+                    }
+                </dd>
+            }
+        </dl>
+    </div>
+}
+
 @if (Model.Voices.Count > 0)
 {
     <div class="tl-card p-3 mb-3" data-note-voices="@Model.Voices.Count">
@@ -60,7 +95,7 @@
             @foreach (var v in Model.Voices)
             {
                 <div data-note-voice="@v.Id">
-                    <div class="small text-body-secondary mb-1">@("Voice note " + v.Number + (v.Seconds is int secs ? " · " + NoteRules.Duration(secs) : ""))</div>
+                    <div class="small text-body-secondary mb-1">@((v.StepName ?? "Voice note " + v.Number) + (v.Seconds is int secs ? " · " + NoteRules.Duration(secs) : ""))</div>
                     <audio controls preload="metadata" class="w-100" src="@("/files/note/" + v.Id)"></audio>
                 </div>
             }
@@ -76,7 +111,7 @@
             @foreach (var film in Model.Videos)
             {
                 <div data-note-video="@film.Id">
-                    <div class="small text-body-secondary mb-1">@((Model.Videos.Count > 1 ? "Video " + film.Number : "Video") + (film.Seconds is int secs ? " · " + NoteRules.Duration(secs) : ""))</div>
+                    <div class="small text-body-secondary mb-1">@((film.StepName ?? (Model.Videos.Count > 1 ? "Video " + film.Number : "Video")) + (film.Seconds is int secs ? " · " + NoteRules.Duration(secs) : ""))</div>
                     <video controls playsinline preload="metadata" class="w-100 rounded bg-black tl-note-video" src="@("/files/note/" + film.Id)"
                            poster='@(film.HasThumb ? "/files/note/" + film.Id + "/thumb" : null)'></video>
                 </div>

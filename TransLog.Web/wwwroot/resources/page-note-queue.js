@@ -5,7 +5,8 @@
 // the phone closing the browser while its camera is open.
 //
 // Pages listen for the "tlnotes" event (detail: { count, items }). Part 9c: voice notes travel with the note;
-// Part 9d: so does the video (with its still picture).
+// Part 9d: so does the video (with its still picture). Part 9e: the step a voice note or video was recorded in, and
+// the answers to location, text and Yes/No steps.
 (function () {
     'use strict';
 
@@ -93,6 +94,7 @@
             var ext = t.indexOf('mp4') >= 0 ? 'm4a' : (t.indexOf('ogg') >= 0 ? 'ogg' : 'webm');
             fd.append('voice_' + i, v.audio, 'voice.' + ext);
             fd.append('voiceSecs_' + i, String(Math.round(v.secs || 0)));
+            if (v.stepId) fd.append('voiceStep_' + i, String(v.stepId));
         });
         // Part 9d: the video, its length and its still picture (the server reads the file type from the recording).
         (item.videos || []).forEach(function (v, i) {
@@ -100,6 +102,19 @@
             fd.append('video_' + i, v.video, t.indexOf('mp4') >= 0 ? 'video.mp4' : 'video.webm');
             fd.append('videoSecs_' + i, String(Math.round(v.secs || 0)));
             if (v.thumb) fd.append('videoThumb_' + i, v.thumb, 'video-thumb.jpg');
+            if (v.stepId) fd.append('videoStep_' + i, String(v.stepId));
+        });
+        // Part 9e: answers (NoteAnswerUpload). Numbers with ".".
+        (item.answers || []).forEach(function (a, i) {
+            fd.append('ans_' + i, String(a.stepId));
+            if (a.text != null) fd.append('ansText_' + i, a.text);
+            else if (a.yes === true || a.yes === false) fd.append('ansYes_' + i, a.yes ? 'true' : 'false');
+            else if (a.lat != null) {
+                fd.append('ansLat_' + i, String(a.lat));
+                fd.append('ansLng_' + i, String(a.lng));
+                fd.append('ansAcc_' + i, String(Math.round(a.acc || 0)));
+                fd.append('ansAt_' + i, String(a.at || 0));
+            }
         });
         return fd;
     }

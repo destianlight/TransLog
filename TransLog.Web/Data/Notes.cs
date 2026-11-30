@@ -10,6 +10,26 @@ public enum NoteAttachmentKind
     Video = 2,
 }
 
+/// <summary>
+/// Part 9e: what a step of a category asks the driver for. Stored as a number; never reorder. Steps made before 9e are
+/// photos.
+/// </summary>
+public enum NoteStepKind
+{
+    Photo = 0,
+    Voice = 1,
+    Video = 2,
+
+    /// <summary>The phone's position when the driver taps "Add my location".</summary>
+    Location = 3,
+
+    /// <summary>A short typed answer ("Seal number").</summary>
+    Text = 4,
+
+    /// <summary>Yes or No ("Load strapped?").</summary>
+    YesNo = 5,
+}
+
 /// <summary>Part 9: how a photo got its step. Stored as a number; never reorder.</summary>
 public enum NoteStepSource
 {
@@ -88,8 +108,9 @@ public class NoteCategory
 }
 
 /// <summary>
-/// Part 9a: one photo of a category's plan ("Trailer from the back"). Configuration: removing a step deletes the row;
-/// photos keep the step's name (<see cref="NoteAttachment.StepName"/>).
+/// Part 9a: one photo of a category's plan ("Trailer from the back"). Part 9e: one step of the category's workflow: a
+/// photo, a voice note, a video, the location, a short text or Yes/No, optionally required. Configuration: removing a step
+/// deletes the row; what was taken keeps the step's name (<see cref="NoteAttachment.StepName"/>, <see cref="NoteAnswer.StepName"/>).
 /// </summary>
 public class NoteStep
 {
@@ -109,11 +130,20 @@ public class NoteStep
     [MaxLength(300)]
     public string? Instruction { get; set; }
 
-    /// <summary>Part 9b: what the photo must show, checked by the AI ("The back flap is closed and strapped").</summary>
+    /// <summary>Part 9b: what the photo must show, checked by the AI ("The back flap is closed and strapped"). Photo steps only.</summary>
     [MaxLength(500)]
     public string? Insight { get; set; }
 
     public int SortOrder { get; set; }
+
+    /// <summary>Part 9e: what the step asks for (Photo for steps made before 9e).</summary>
+    public NoteStepKind Kind { get; set; }
+
+    /// <summary>
+    /// Part 9e: a driver's note without it is still sent (nothing blocks a driver), but the office sees it flagged
+    /// (<see cref="Note.MissingSteps"/>).
+    /// </summary>
+    public bool Required { get; set; }
 }
 
 /// <summary>
@@ -182,7 +212,65 @@ public class Note
 
     public int? RemovedByUserId { get; set; }
 
+    /// <summary>
+    /// Part 9e: how many required steps of its category a driver's note was sent without (0 = complete, office notes always
+    /// 0). Worked out when the note arrives, so a later change of the category does not change it.
+    /// </summary>
+    public int MissingCount { get; set; }
+
+    /// <summary>Part 9e: their names, "Seal number, Trailer from the back" (null when none).</summary>
+    [MaxLength(500)]
+    public string? MissingSteps { get; set; }
+
     public List<NoteAttachment> Attachments { get; set; } = [];
+
+    /// <summary>Part 9e: the answers to location, text and Yes/No steps.</summary>
+    public List<NoteAnswer> Answers { get; set; } = [];
+}
+
+/// <summary>
+/// Part 9e: the answer to a location, text or Yes/No step of a note (photos, voice notes and videos taken in a step are
+/// <see cref="NoteAttachment"/>s with a StepId). One per step per note. Never sent to the AI.
+/// </summary>
+public class NoteAnswer
+{
+    public int Id { get; set; }
+
+    public int CompanyId { get; set; }
+
+    public int NoteId { get; set; }
+
+    public Note? Note { get; set; }
+
+    /// <summary>The step it answers (no FK: steps can be removed).</summary>
+    public int StepId { get; set; }
+
+    /// <summary>The step's name when it was answered.</summary>
+    [MaxLength(80)]
+    public string StepName { get; set; } = "";
+
+    public NoteStepKind Kind { get; set; }
+
+    /// <summary>A text step's answer.</summary>
+    [MaxLength(300)]
+    public string? Text { get; set; }
+
+    /// <summary>A Yes/No step's answer.</summary>
+    public bool? YesNo { get; set; }
+
+    /// <summary>A location step's position.</summary>
+    public decimal? Latitude { get; set; }
+
+    public decimal? Longitude { get; set; }
+
+    /// <summary>Metres.</summary>
+    public int? Accuracy { get; set; }
+
+    /// <summary>UTC.</summary>
+    public DateTime? LocationTime { get; set; }
+
+    /// <summary>The step's place in the plan when the note was sent.</summary>
+    public int SortOrder { get; set; }
 }
 
 /// <summary>

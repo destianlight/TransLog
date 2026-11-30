@@ -54,7 +54,8 @@ public sealed record NoteDetail(
     List<NotePhotoView> Photos,
     bool ForDriver,
     List<NoteVoiceView> Voices,
-    List<NoteVideoView> Videos);
+    List<NoteVideoView> Videos,
+    List<NoteAnswer> Answers);
 
 /// <summary>Part 9b: the answer of Test a photo on Note categories (nothing stored, no cost shown).</summary>
 public sealed record NoteTestView(string? Error, NoteCheckResult? Result, string? Reason, string? LooksLike, int TestsLeft);

@@ -13,10 +13,16 @@ namespace TransLog.Web.Notes;
 public sealed record NotePhotoUpload(byte[] Photo, byte[]? Thumb, int? StepId);
 
 /// <summary>Part 9c: one voice note as it arrives: the recording and its length in seconds as the phone measured it.</summary>
-public sealed record NoteVoiceUpload(byte[] Audio, int? Seconds);
+public sealed record NoteVoiceUpload(byte[] Audio, int? Seconds, int? StepId = null);
 
 /// <summary>Part 9d: one video as it arrives: the recording, its length in seconds and a still picture from it (JPEG, may be missing).</summary>
-public sealed record NoteVideoUpload(byte[] Video, int? Seconds, byte[]? Thumb);
+public sealed record NoteVideoUpload(byte[] Video, int? Seconds, byte[]? Thumb, int? StepId = null);
+
+/// <summary>
+/// Part 9e: the answer to a location, text or Yes/No step as it arrives (fields <c>ans_0</c> = the step's id, with
+/// <c>ansText_0</c>, <c>ansYes_0</c> ("true"/"false"), or <c>ansLat_0</c>, <c>ansLng_0</c>, <c>ansAcc_0</c>, <c>ansAt_0</c>).
+/// </summary>
+public sealed record NoteAnswerUpload(int StepId, string? Text, bool? YesNo, decimal? Latitude, decimal? Longitude, int? Accuracy, DateTime? LocationTimeUtc);
 
 /// <summary>
 /// Part 9a: one note as it arrives from the driver's phone (page-note-queue.js) or the office page, in one multipart post:
@@ -24,7 +30,8 @@ public sealed record NoteVideoUpload(byte[] Video, int? Seconds, byte[]? Thumb);
 /// <c>vehicleId</c>, <c>driverId</c> (office), <c>captureId</c>, <c>lat</c>, <c>lng</c>, <c>acc</c>; files <c>photo_0</c> …
 /// with <c>thumb_0</c> … and fields <c>step_0</c> …; Part 9c: files <c>voice_0</c> … <c>voice_2</c> with fields
 /// <c>voiceSecs_0</c> …; Part 9d: file <c>video_0</c> with field <c>videoSecs_0</c> and still picture <c>videoThumb_0</c>.
-/// Numbers use "." (invariant culture).
+/// Part 9e: fields <c>voiceStep_0</c> … and <c>videoStep_0</c> (the step a recording was made in) and the answers
+/// (<see cref="NoteAnswerUpload"/>). Numbers use "." (invariant culture).
 /// </summary>
 public sealed record NoteUpload
 {
@@ -64,6 +71,9 @@ public sealed record NoteUpload
     /// <summary>Part 9d: videos too big to keep (skipped; the note is kept).</summary>
     public int SkippedVideos { get; init; }
 
+    /// <summary>Part 9e: answers to location, text and Yes/No steps.</summary>
+    public List<NoteAnswerUpload> Answers { get; init; } = new();
+
     /// <summary>Reads the form. Returns an error only when the request itself is unusable (no key, a file far too big).</summary>
     public static async Task<(NoteUpload? Upload, string? Error)> ReadAsync(HttpRequest request)
     {
@@ -102,7 +112,7 @@ public sealed record NoteUpload
                 skippedVoices++;
                 continue;
             }
-            voices.Add(new NoteVoiceUpload(await ReadAllAsync(file), Int(form["voiceSecs_" + index])));
+            voices.Add(new NoteVoiceUpload(await ReadAllAsync(file), Int(form["voiceSecs_" + index]), Id(form["voiceStep_" + index])));
         }
 
         // Part 9d: the video. One that is too big is skipped, never the note.
@@ -123,7 +133,29 @@ public sealed record NoteUpload
             var stillFile = form.Files["videoThumb_" + index];
             if (stillFile is { Length: > 0 } && stillFile.Length <= NoteRules.MaxThumbBytes)
                 still = await ReadAllAsync(stillFile);
-            videos.Add(new NoteVideoUpload(await ReadAllAsync(file), Int(form["videoSecs_" + index]), still));
+            videos.Add(new NoteVideoUpload(await ReadAllAsync(file), Int(form["videoSecs_" + index]), still, Id(form["videoStep_" + index])));
+        }
+
+        // Part 9e: answers to location, text and Yes/No steps (one per step; what does not fit is dropped in SaveAsync).
+        var answers = new List<NoteAnswerUpload>();
+        for (var i = 0; i < NoteRules.MaxSteps; i++)
+        {
+            var index = i.ToString(CultureInfo.InvariantCulture);
+            if (Id(form["ans_" + index]) is not int answerStep)
+                continue;
+            string? yes = form["ansYes_" + index];
+            decimal? aLat = Dec(form["ansLat_" + index]), aLng = Dec(form["ansLng_" + index]);
+            if (aLat is null || aLng is null || aLat < -90m || aLat > 90m || aLng < -180m || aLng > 180m)
+                aLat = aLng = null;
+            var aAcc = aLat is null ? null : Int(form["ansAcc_" + index]);
+            if (aAcc is < 0)
+                aAcc = null;
+            if (aAcc is > 100_000)
+                aAcc = 100_000;
+            answers.Add(new NoteAnswerUpload(answerStep, form["ansText_" + index],
+                yes == "true" ? true : yes == "false" ? false : (bool?)null,
+                aLat is null ? null : Math.Round(aLat.Value, 6), aLng is null ? null : Math.Round(aLng.Value, 6), aAcc,
+                aLat is null ? null : Millis(form["ansAt_" + index])));
         }
 
         decimal? lat = Dec(form["lat"]), lng = Dec(form["lng"]);
@@ -153,6 +185,7 @@ public sealed record NoteUpload
             SkippedVoices = skippedVoices,
             Videos = videos,
             SkippedVideos = skippedVideos,
+            Answers = answers,
         }, null);
     }
 
@@ -185,13 +218,13 @@ public sealed record NoteSaveResult(bool Ok, int? NoteId = null, bool Duplicate 
 /// <summary>A note in a list (office Notes, My notes, the notes box on a vehicle, driver or slip page).</summary>
 public sealed record NoteRow(int Id, DateTime CreatedAt, string? Category, string? Preview, string? Vehicle, string? Driver,
     int? CaptureId, string By, bool Viewed, bool Removed, bool HasLocation, List<int> PhotoIds, int AiRemarks = 0, int Voices = 0,
-    int Videos = 0, int? VideoThumbId = null);
+    int Videos = 0, int? VideoThumbId = null, int Missing = 0);
 
 /// <summary>Part 9c: a voice note on the note page ("Voice note 2 · 0:45").</summary>
-public sealed record NoteVoiceView(int Id, int Number, int? Seconds, string ContentType);
+public sealed record NoteVoiceView(int Id, int Number, int? Seconds, string ContentType, string? StepName = null);
 
 /// <summary>Part 9d: a video on the note page ("Video · 0:24"), with its still picture when the phone made one.</summary>
-public sealed record NoteVideoView(int Id, int Number, int? Seconds, string ContentType, bool HasThumb);
+public sealed record NoteVideoView(int Id, int Number, int? Seconds, string ContentType, bool HasThumb, string? StepName = null);
 
 /// <summary>A photo on the note page. Part 9b: the AI check (null = nothing checked) and, for a free photo, the step it looks like.</summary>
 /// <param name="AskStep">Part 9b2 (driver): "This looks like <AskStep>. Is it?".</param>
@@ -309,7 +342,9 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
                 continue;
             }
             // A step must be one of the chosen category's, and each step holds one photo; otherwise it is an extra photo.
-            var step = p.StepId is int sid && category is not null && !usedSteps.Contains(sid) ? category.Steps.FirstOrDefault(s => s.Id == sid) : null;
+            var step = p.StepId is int sid && category is not null && !usedSteps.Contains(sid)
+                ? category.Steps.FirstOrDefault(s => s.Id == sid && s.Kind == NoteStepKind.Photo)
+                : null;
             if (step is not null)
                 usedSteps.Add(step.Id);
 
@@ -350,12 +385,21 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
                 skipped++;
                 continue;
             }
+            // Part 9e: recorded in a voice step of the note's category (each step holds one), or a free voice note.
+            var voiceStep = voice.StepId is int vsid && category is not null && !usedSteps.Contains(vsid)
+                ? category.Steps.FirstOrDefault(s => s.Id == vsid && s.Kind == NoteStepKind.Voice)
+                : null;
+            if (voiceStep is not null)
+                usedSteps.Add(voiceStep.Id);
             var path = $"{folder}/{Guid.NewGuid():N}{format.Extension}";
             await files.SaveAsync(path, voice.Audio);
             written.Add(path);
             note.Attachments.Add(new NoteAttachment
             {
                 CompanyId = companyId,
+                StepId = voiceStep?.Id,
+                StepName = voiceStep?.Name,
+                StepSource = voiceStep is null ? null : NoteStepSource.Plan,
                 Kind = NoteAttachmentKind.Voice,
                 FilePath = path,
                 ContentType = format.ContentType,
@@ -375,6 +419,11 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
                 skipped++;
                 continue;
             }
+            var filmStep = film.StepId is int fsid && category is not null && !usedSteps.Contains(fsid)
+                ? category.Steps.FirstOrDefault(s => s.Id == fsid && s.Kind == NoteStepKind.Video)
+                : null;
+            if (filmStep is not null)
+                usedSteps.Add(filmStep.Id);
             var name = Guid.NewGuid().ToString("N");
             var path = $"{folder}/{name}{format.Extension}";
             var still = film.Thumb is { } st && JpegInfo.Read(st) is not null ? st : null;
@@ -390,6 +439,9 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             {
                 CompanyId = companyId,
                 Kind = NoteAttachmentKind.Video,
+                StepId = filmStep?.Id,
+                StepName = filmStep?.Name,
+                StepSource = filmStep is null ? null : NoteStepSource.Plan,
                 FilePath = path,
                 ThumbPath = stillPath,
                 ContentType = format.ContentType,
@@ -399,12 +451,54 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             });
         }
 
-        // Part 9b: drivers' photos wait for the AI check when there is something to check them against: a plan photo
-        // whose step has an insight, or a free photo when some step has one. Office notes are not checked.
+        // Part 9e: answers to location, text and Yes/No steps of the note's category, one per step; an empty answer is no answer.
+        if (category is not null)
+        {
+            var planOrder = category.Steps.OrderBy(s => s.SortOrder).ThenBy(s => s.Id).Select(s => s.Id).ToList();
+            foreach (var given in upload.Answers)
+            {
+                if (usedSteps.Contains(given.StepId) || category.Steps.FirstOrDefault(s => s.Id == given.StepId) is not { } answerStep)
+                    continue;
+                var answer = new NoteAnswer
+                {
+                    CompanyId = companyId,
+                    StepId = answerStep.Id,
+                    StepName = answerStep.Name,
+                    Kind = answerStep.Kind,
+                    SortOrder = planOrder.IndexOf(answerStep.Id),
+                };
+                if (answerStep.Kind == NoteStepKind.Text && NoteRules.Line(given.Text, NoteRules.MaxAnswerText) is string typed)
+                    answer.Text = typed;
+                else if (answerStep.Kind == NoteStepKind.YesNo && given.YesNo is bool yesNo)
+                    answer.YesNo = yesNo;
+                else if (answerStep.Kind == NoteStepKind.Location && given.Latitude is decimal aLat && given.Longitude is decimal aLng)
+                {
+                    answer.Latitude = aLat;
+                    answer.Longitude = aLng;
+                    answer.Accuracy = given.Accuracy;
+                    answer.LocationTime = given.LocationTimeUtc;
+                }
+                else
+                    continue;
+                usedSteps.Add(answerStep.Id);
+                note.Answers.Add(answer);
+            }
+
+            // Part 9e: a driver's note may be sent without its required steps (nothing blocks a driver); the office sees
+            // them flagged. Office notes are never flagged.
+            if (byDriver)
+            {
+                var missing = category.Steps.Where(s => s.Required && !usedSteps.Contains(s.Id))
+                    .OrderBy(s => s.SortOrder).ThenBy(s => s.Id).Select(s => s.Name).ToList();
+                note.MissingCount = missing.Count;
+                note.MissingSteps = NoteRules.MissingText(missing);
+            }
+        }
+
+        // Part 9b: drivers' photos taken in a photo step with an insight wait for the AI check. Office notes are not
+        // checked. Part 9e: extra photos are no longer matched to a step (and so never checked).
         if (byDriver && note.Attachments.Count > 0)
         {
-            // Part 9b2: only the note's own plan (no plan, no AI).
-            var freeSteps = NoteCheckRules.Candidates(category, usedSteps);
             foreach (var a in note.Attachments.Where(x => x.Kind == NoteAttachmentKind.Photo))
             {
                 var step = a.StepId is int sid ? category!.Steps.First(x => x.Id == sid) : null;
@@ -416,14 +510,12 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
                     a.AiCategoryId = category!.Id;
                     a.AiInsight = step.Insight;
                 }
-                else if (step is null && freeSteps.Count > 0)
-                    a.AiResult = NoteCheckResult.Waiting;
             }
         }
 
         Sort(note.Attachments, category);
 
-        if (note.Text is null && note.Attachments.Count == 0)
+        if (note.Text is null && note.Attachments.Count == 0 && note.Answers.Count == 0)
             return NoteSaveResult.Fail(NoteRules.EmptyNote);
 
         db.Notes.Add(note);
@@ -593,6 +685,7 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             PhotoIds = n.Attachments.Where(a => a.Kind == NoteAttachmentKind.Photo).OrderBy(a => a.SortOrder).Select(a => a.Id).ToList(),
             Voices = n.Attachments.Count(a => a.Kind == NoteAttachmentKind.Voice),
             Videos = n.Attachments.Count(a => a.Kind == NoteAttachmentKind.Video),
+            n.MissingCount,
             VideoThumbId = n.Attachments.Where(a => a.Kind == NoteAttachmentKind.Video && a.ThumbPath != null).OrderBy(a => a.SortOrder).Select(a => (int?)a.Id).FirstOrDefault(),
             // Part 9b2: as NoteCheckRules.CountsAsRemark (a No, or a Confirmed retake, settles it).
             Remarks = n.Attachments.Count(a => (a.AiResult == NoteCheckResult.NotConfirmed || a.AiResult == NoteCheckResult.Unsure)
@@ -601,7 +694,7 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
         }).ToListAsync();
         return raw.Select(r => new NoteRow(r.Id, r.CreatedAt, r.Category, NoteRules.Preview(r.Text), r.Vehicle, r.Driver, r.CaptureId,
             NoteRules.By(r.Author, r.ByDriver), r.Viewed, r.Removed, r.HasLocation, r.PhotoIds, r.Remarks, r.Voices,
-            r.Videos, r.VideoThumbId)).ToList();
+            r.Videos, r.VideoThumbId, r.MissingCount)).ToList();
     }
 
     /// <summary>Active vehicles for the note form (the chosen one stays in the list even when switched off).</summary>
@@ -640,6 +733,7 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             .Include(n => n.Vehicle)
             .Include(n => n.Driver)
             .Include(n => n.Attachments)
+            .Include(n => n.Answers)
             .FirstOrDefaultAsync(n => n.Id == noteId);
         if (note is null)
             return null;
@@ -652,25 +746,27 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
         var open = note.RemovedAt is null;
         var photos = all.OrderBy(a => a.SortOrder).Select(a => PhotoView(a, all, note, forDriver && open)).ToList();
         var voices = note.Attachments.Where(a => a.Kind == NoteAttachmentKind.Voice).OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
-            .Select((a, i) => new NoteVoiceView(a.Id, i + 1, a.DurationSeconds, a.ContentType)).ToList();
+            .Select((a, i) => new NoteVoiceView(a.Id, i + 1, a.DurationSeconds, a.ContentType, a.StepName)).ToList();
         var videos = note.Attachments.Where(a => a.Kind == NoteAttachmentKind.Video).OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
-            .Select((a, i) => new NoteVideoView(a.Id, i + 1, a.DurationSeconds, a.ContentType, a.ThumbPath is not null)).ToList();
+            .Select((a, i) => new NoteVideoView(a.Id, i + 1, a.DurationSeconds, a.ContentType, a.ThumbPath is not null, a.StepName)).ToList();
+        var answers = note.Answers.OrderBy(a => a.SortOrder).ThenBy(a => a.Id).ToList();
         return new NoteDetail(note, note.Category?.Name, note.Vehicle?.RegistrationNo, note.Driver?.FullName,
             NoteRules.By(Name(note.CreatedByUserId), note.ByDriver), Name(note.ViewedByUserId), Name(note.RemovedByUserId),
-            photos, forDriver, voices, videos);
+            photos, forDriver, voices, videos, answers);
     }
 
     /// <summary>One photo as shown: the AI check, and (Part 9b2) the driver's question, answer and retake.</summary>
     private static NotePhotoView PhotoView(NoteAttachment a, List<NoteAttachment> all, Note note, bool driverMayAct)
     {
         var retake = all.FirstOrDefault(x => x.RetakeOfId == a.Id);
-        var filled = new HashSet<int>(all.Where(x => x.Id != a.Id && x.StepId != null).Select(x => x.StepId!.Value));
         var saidNo = a.DriverAnswer == NoteDriverAnswer.No;
         var result = a.AiResult is NoteCheckResult.NoMatch || saidNo ? null : a.AiResult;
         var matched = a.StepId is null && a.RetakeOfId is null && !saidNo
             && (a.AiResult is NoteCheckResult.Confirmed or NoteCheckResult.NotConfirmed or NoteCheckResult.Unsure);
         var looksLike = matched ? a.AiStepName : null;
-        var ask = driverMayAct && NoteCheckRules.AsksIsIt(a, note.CategoryId, filled) ? StepOnly(a.AiStepName) : null;
+        // Part 9e: the driver is no longer asked "This looks like <step>. Is it?" (free photos are not matched any more);
+        // what was answered before 9e still shows.
+        string? ask = null;
         var offers = driverMayAct && NoteCheckRules.OffersRetake(a, retake is not null);
         var afterYes = ask is not null && retake is null && NoteCheckRules.IsRemark(a.AiResult);
         var name = a.StepName ?? (a.RetakeOfId is not null ? "Again: " + (a.AiStepName ?? "photo") : null);
@@ -684,15 +780,6 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             retake is not null,
             retake?.AiResult,
             a.RetakeOfId is not null);
-    }
-
-    /// <summary>"Load covered › Trailer from the back" → "Trailer from the back".</summary>
-    private static string? StepOnly(string? label)
-    {
-        if (label is null)
-            return null;
-        var i = label.LastIndexOf(" › ", StringComparison.Ordinal);
-        return i < 0 ? label : label[(i + 3)..];
     }
 
     /// <summary>New notes the office has not opened yet (removed ones not counted).</summary>

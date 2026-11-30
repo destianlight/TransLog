@@ -7,6 +7,8 @@ namespace TransLog.Web.Notes;
 
 /// <summary>
 /// Part 9a: the company's note categories and their photo plans (Company ▾ › Note categories, Owner and Admin).
+/// Part 9e: a plan is a workflow of up to 10 steps of any kind (photo, voice note, video, location, text, Yes/No), each
+/// optionally required.
 /// Every company starts with General, Damage and Breakdown. Categories are switched off, never deleted; Copy makes
 /// a new one from a proven one. Every change goes to the company's Activity log. Methods answer an error or null.
 /// </summary>
@@ -107,6 +109,8 @@ public class NoteSetup(AppDbContext db, AuditLogger audit)
                 Instruction = s.Instruction,
                 Insight = s.Insight,
                 SortOrder = i,
+                Kind = s.Kind,
+                Required = s.Required,
             }).ToList(),
         };
         db.NoteCategories.Add(copy);
@@ -115,7 +119,8 @@ public class NoteSetup(AppDbContext db, AuditLogger audit)
         return (copy.Id, null);
     }
 
-    public async Task<string?> AddStepAsync(int companyId, int categoryId, string? name, string? instruction, string? insight)
+    public async Task<string?> AddStepAsync(int companyId, int categoryId, string? name, string? instruction, string? insight,
+        NoteStepKind kind = NoteStepKind.Photo, bool isRequired = false)
     {
         var category = await db.NoteCategories.Include(c => c.Steps).FirstOrDefaultAsync(c => c.Id == categoryId);
         if (category is null)
@@ -123,13 +128,18 @@ public class NoteSetup(AppDbContext db, AuditLogger audit)
         var clean = NoteRules.Line(name, NoteRules.MaxStepName);
         if (NoteRules.CheckStep(clean, category.Steps.Count, adding: true) is string error)
             return error;
+        if (NoteRules.CheckKind(kind, category.Steps.Select(x => x.Kind)) is string kindError)
+            return kindError;
         category.Steps.Add(new NoteStep
         {
             CompanyId = companyId,
             Name = clean!,
             Instruction = NoteRules.Line(instruction, NoteRules.MaxInstruction),
-            Insight = NoteRules.Line(insight, NoteRules.MaxInsight),
+            // Part 9e: only photos are checked by the AI.
+            Insight = kind == NoteStepKind.Photo ? NoteRules.Line(insight, NoteRules.MaxInsight) : null,
             SortOrder = category.Steps.Count == 0 ? 0 : category.Steps.Max(s => s.SortOrder) + 1,
+            Kind = kind,
+            Required = isRequired,
         });
         category.UpdatedAt = DateTime.UtcNow;
         audit.Add("NoteStepAdded", category.Name + ": " + clean, companyId);
@@ -137,7 +147,8 @@ public class NoteSetup(AppDbContext db, AuditLogger audit)
         return null;
     }
 
-    public async Task<string?> SaveStepAsync(int companyId, int stepId, string? name, string? instruction, string? insight)
+    public async Task<string?> SaveStepAsync(int companyId, int stepId, string? name, string? instruction, string? insight,
+        NoteStepKind? kind = null, bool? isRequired = null)
     {
         var step = await db.NoteSteps.Include(s => s.Category).FirstOrDefaultAsync(s => s.Id == stepId);
         if (step is null)
@@ -145,9 +156,20 @@ public class NoteSetup(AppDbContext db, AuditLogger audit)
         var clean = NoteRules.Line(name, NoteRules.MaxStepName);
         if (NoteRules.CheckStep(clean, 0, adding: false) is string error)
             return error;
+        var newKind = kind ?? step.Kind;
+        if (newKind != step.Kind)
+        {
+            var others = await db.NoteSteps.Where(x => x.CategoryId == step.CategoryId && x.Id != step.Id).Select(x => x.Kind).ToListAsync();
+            if (NoteRules.CheckKind(newKind, others) is string kindError)
+                return kindError;
+        }
         step.Name = clean!;
         step.Instruction = NoteRules.Line(instruction, NoteRules.MaxInstruction);
-        step.Insight = NoteRules.Line(insight, NoteRules.MaxInsight);
+        step.Kind = newKind;
+        if (isRequired is bool req)
+            step.Required = req;
+        // Part 9e: only photos are checked by the AI.
+        step.Insight = newKind == NoteStepKind.Photo ? NoteRules.Line(insight, NoteRules.MaxInsight) : null;
         audit.Add("NoteStepChanged", step.Category!.Name + ": " + clean, companyId);
         await db.SaveChangesAsync();
         return null;
@@ -183,13 +205,16 @@ public class NoteSetup(AppDbContext db, AuditLogger audit)
         return null;
     }
 
-    /// <summary>The category list as JSON for the note page script: id, name and the plan's steps (id, name, instruction).</summary>
+    /// <summary>
+    /// The category list as JSON for the note page script: id, name and the plan's steps (id, name, instruction; Part 9e:
+    /// kind as a number and required).
+    /// </summary>
     public static string PlansJson(IEnumerable<NoteCategory> categories) =>
         System.Text.Json.JsonSerializer.Serialize(categories.Select(c => new
         {
             id = c.Id,
             name = c.Name,
-            steps = c.Steps.Select(s => new { id = s.Id, name = s.Name, instruction = s.Instruction ?? "" }),
+            steps = c.Steps.Select(s => new { id = s.Id, name = s.Name, instruction = s.Instruction ?? "", kind = (int)s.Kind, @required = s.Required }),
         }));
 
     public static string IdText(int id) => id.ToString(CultureInfo.InvariantCulture);

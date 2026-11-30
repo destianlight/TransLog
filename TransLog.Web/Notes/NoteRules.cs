@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using TransLog.Web.Data;
 
 namespace TransLog.Web.Notes;
 
@@ -7,10 +8,14 @@ public static partial class NoteRules
 {
     public const int MaxText = 2000;
 
-    /// <summary>Photos per note: up to 5 plan photos plus extras.</summary>
+    /// <summary>Photos per note: photo steps plus extras.</summary>
     public const int MaxPhotos = 10;
 
-    public const int MaxSteps = 5;
+    /// <summary>Part 9e: steps per category (was 5 photos before 9e).</summary>
+    public const int MaxSteps = 10;
+
+    /// <summary>Part 9e: a text step's answer.</summary>
+    public const int MaxAnswerText = 300;
 
     public const int MaxCategoryName = 50;
 
@@ -146,11 +151,75 @@ public static partial class NoteRules
     public static string? CheckStep(string? name, int stepsNow, bool adding)
     {
         if (name is null)
-            return "Give the photo a short name, for example: Trailer from the back.";
+            return "Give the step a short name, for example: Trailer from the back.";
         if (adding && stepsNow >= MaxSteps)
-            return "A category can ask for at most " + MaxSteps + " photos.";
+            return "A category can have at most " + MaxSteps + " steps.";
         return null;
     }
+
+    // ---- Part 9e: steps of every kind ----
+
+    /// <summary>The kinds in the order the setup page offers them.</summary>
+    public static readonly NoteStepKind[] Kinds =
+    {
+        NoteStepKind.Photo, NoteStepKind.Voice, NoteStepKind.Video, NoteStepKind.Location, NoteStepKind.Text, NoteStepKind.YesNo,
+    };
+
+    /// <summary>A kind as the company and the driver read it.</summary>
+    public static string KindLabel(NoteStepKind kind) => kind switch
+    {
+        NoteStepKind.Voice => "Voice note",
+        NoteStepKind.Video => "Video",
+        NoteStepKind.Location => "Location",
+        NoteStepKind.Text => "Text answer",
+        NoteStepKind.YesNo => "Yes / No",
+        _ => "Photo",
+    };
+
+    /// <summary>The icon of a kind (from the sprite).</summary>
+    public static string KindIcon(NoteStepKind kind) => kind switch
+    {
+        NoteStepKind.Voice => "mic-fill",
+        NoteStepKind.Video => "camera-video-fill",
+        NoteStepKind.Location => "geo-alt-fill",
+        NoteStepKind.Text => "chat-square-text",
+        NoteStepKind.YesNo => "check-lg",
+        _ => "camera",
+    };
+
+    /// <summary>A kind sent by a form; anything unknown is a photo.</summary>
+    public static NoteStepKind Kind(int? value) =>
+        value is int v && Enum.IsDefined(typeof(NoteStepKind), v) ? (NoteStepKind)v : NoteStepKind.Photo;
+
+    /// <summary>
+    /// Why a step of this kind cannot be added (or changed to it), or null. A note holds at most
+    /// <see cref="MaxVideos"/> video and <see cref="MaxVoices"/> voice notes in total, so a category cannot ask for more.
+    /// </summary>
+    /// <param name="others">The kinds of the category's other steps.</param>
+    public static string? CheckKind(NoteStepKind kind, IEnumerable<NoteStepKind> others)
+    {
+        var list = others.ToList();
+        if (kind == NoteStepKind.Video && list.Count(k => k == NoteStepKind.Video) >= MaxVideos)
+            return MaxVideos == 1 ? "A category can ask for only 1 video (a note holds 1 video)." : "A category can ask for at most " + MaxVideos + " videos.";
+        if (kind == NoteStepKind.Voice && list.Count(k => k == NoteStepKind.Voice) >= MaxVoices)
+            return "A category can ask for at most " + MaxVoices + " voice notes (a note holds " + MaxVoices + ").";
+        return null;
+    }
+
+    /// <summary>Yes/No as shown: "Yes", "No".</summary>
+    public static string YesNo(bool value) => value ? "Yes" : "No";
+
+    /// <summary>"Seal number, Trailer from the back", kept within the column (null when none).</summary>
+    public static string? MissingText(IEnumerable<string> names)
+    {
+        var t = string.Join(", ", names);
+        if (t.Length == 0)
+            return null;
+        return t.Length > 500 ? t[..499].TrimEnd() + "…" : t;
+    }
+
+    /// <summary>"1 step missing", "2 steps missing".</summary>
+    public static string MissingLabel(int count) => count == 1 ? "1 step missing" : count + " steps missing";
 
     public static bool Same(string a, string b) =>
         string.Equals(Spaces().Replace(a.Trim(), " "), Spaces().Replace(b.Trim(), " "), StringComparison.OrdinalIgnoreCase);

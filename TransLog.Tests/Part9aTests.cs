@@ -344,7 +344,7 @@ public class Part9aTests(TestApp app) : IClassFixture<TestApp>
         }
         var tooMany = await Scenario.PostToAsync(admin, "/company/notes/setup", "/company/notes/setup?handler=AddStep",
             new() { ["categoryId"] = categoryId.ToString(), ["name"] = "One more" });
-        Assert.Contains("at most " + NoteRules.MaxSteps + " photos", await tooMany.Content.ReadAsStringAsync());
+        Assert.Contains("at most " + NoteRules.MaxSteps + " steps", await tooMany.Content.ReadAsStringAsync());
 
         // Move the last photo up, then copy the category.
         var last = await NoteFlow.InDbAsync(app, db => db.NoteSteps.IgnoreQueryFilters().Where(s => s.CategoryId == categoryId && s.Name == "Photo 5").Select(s => s.Id).SingleAsync());
@@ -353,7 +353,8 @@ public class Part9aTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(HttpStatusCode.Redirect, (await Scenario.PostToAsync(admin, "/company/notes/setup", "/company/notes/setup?handler=CopyCategory",
             new() { ["categoryId"] = categoryId.ToString() })).StatusCode);
         var copy = await NoteFlow.InDbAsync(app, db => db.NoteCategories.IgnoreQueryFilters().Include(c => c.Steps).SingleAsync(c => c.Name == "Load covered (copy)"));
-        Assert.Equal(new[] { "Photo 1", "Photo 2", "Photo 3", "Photo 5", "Photo 4" }, copy.Steps.OrderBy(s => s.SortOrder).Select(s => s.Name).ToArray());
+        Assert.Equal(new[] { "Photo 1", "Photo 2", "Photo 3", "Photo 5", "Photo 4", "Photo 6", "Photo 7", "Photo 8", "Photo 9", "Photo 10" },
+            copy.Steps.OrderBy(s => s.SortOrder).Select(s => s.Name).ToArray());
         Assert.Equal("Shows part 5", copy.Steps.OrderBy(s => s.SortOrder).ElementAt(3).Insight);
 
         // Switched off: not offered on the note form any more.
@@ -446,12 +447,12 @@ public class NoteRuleTests
     }
 
     [Fact]
-    public void Steps_need_a_name_and_a_plan_holds_at_most_five()
+    public void Steps_need_a_name_and_a_plan_holds_at_most_ten()
     {
         Assert.NotNull(NoteRules.CheckStep(null, 0, adding: true));
-        Assert.Null(NoteRules.CheckStep("Back", 4, adding: true));
-        Assert.NotNull(NoteRules.CheckStep("Back", 5, adding: true));
-        Assert.Null(NoteRules.CheckStep("Back", 5, adding: false));
+        Assert.Null(NoteRules.CheckStep("Back", 9, adding: true));
+        Assert.NotNull(NoteRules.CheckStep("Back", 10, adding: true));
+        Assert.Null(NoteRules.CheckStep("Back", 10, adding: false));
         Assert.Equal("Anna (driver)", NoteRules.By("Anna", true));
         Assert.Equal("Someone (office)", NoteRules.By(null, false));
     }

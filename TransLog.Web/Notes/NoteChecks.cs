@@ -78,7 +78,8 @@ public static class NoteCheckRules
             return list;
         foreach (var s in noteCategory.Steps.OrderBy(s => s.SortOrder).ThenBy(s => s.Id))
         {
-            if (string.IsNullOrWhiteSpace(s.Insight) || filled.Contains(s.Id))
+            // Part 9e: only photo steps are checked.
+            if (s.Kind != NoteStepKind.Photo || string.IsNullOrWhiteSpace(s.Insight) || filled.Contains(s.Id))
                 continue;
             list.Add(new NoteCandidate(s.Id, noteCategory.Id, noteCategory.Name, s.Name, s.Insight.Trim()));
         }

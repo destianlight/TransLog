@@ -1,19 +1,23 @@
-// The note form (Part 9a), for drivers and the office (Pages/Shared/_NoteForm.cshtml). Nothing is required: the
-// category's plan only guides ("Photo 1 of 3: …") and every step can be skipped. Photos are shrunk like slips (longest
-// side 1600 px, JPEG 0.8, plus a 320 px preview). The note being written is kept as a draft on the device, so it
-// survives the phone closing the browser while its camera is open. Drivers: the note goes into the phone's waiting
+// The note form (Part 9a), for drivers and the office (Pages/Shared/_NoteForm.cshtml). Photos are shrunk like slips
+// (longest side 1600 px, JPEG 0.8, plus a 320 px preview). The note being written is kept as a draft on the device, so
+// it survives the phone closing the browser while its camera is open. Drivers: the note goes into the phone's waiting
 // list (page-note-queue.js) and My notes opens. Office: it is sent at once and the note opens.
 // Part 9c: voice notes (up to 3, 2 minutes each): tap Record, tap Stop (it stops by itself at 2:00), listen, remove.
 // Recorded with the browser's MediaRecorder (Opus in WebM on Android, AAC in MP4 on an iPhone) at 32 kbit/s, so 2
 // minutes is about 0.5 MB. A phone that cannot record just says so; the note is sent without a voice note.
-// Part 9d: one video (up to 30 seconds, with sound). Record a video opens the camera in the page (back camera, about
-// 720p); tap Start, tap Stop (it stops by itself at 0:30, and when the phone locks). Recorded at about 1 Mbit/s, so 30
-// seconds is about 4 MB; a still picture is taken from the camera for lists and the player. A video bigger than the
-// server takes is not kept ("Record a shorter one"). Only one recording at a time: voice or video.
+// Part 9d: one video (up to 30 seconds, with sound), about 720p at about 1 Mbit/s (30 seconds is about 4 MB); a still
+// picture is taken from the camera for lists and the player. A video bigger than the server takes is not kept.
+// Only one recording at a time: voice or video.
+// Part 9e: the category's steps are a workflow. Each step asks for one thing: a photo, a voice note, a video, the
+// location (the phone's position when the driver taps Add my location), a short text or Yes / No. Required steps are
+// marked; a driver who sends without one is asked "Send anyway?" and the note is sent (the office sees it flagged).
+// The office sees the same steps as a guide and is never asked. Extras (photos, voice notes, the video) can still be
+// added; voice notes and the video in steps count towards the same limits (3 voice notes, 1 video).
 (function () {
     'use strict';
 
     var MAX_EDGE = 1600, QUALITY = 0.8, THUMB_EDGE = 320, THUMB_QUALITY = 0.7;
+    var KIND = { photo: 0, voice: 1, video: 2, location: 3, text: 4, yesno: 5 };
 
     function $(id) { return document.getElementById(id); }
     var form = $('noteForm');
@@ -21,7 +25,7 @@
     var mode = form.getAttribute('data-mode'), driver = mode === 'driver';
     var sendUrl = form.getAttribute('data-send-url'), doneUrl = form.getAttribute('data-done-url');
     var sprite = form.getAttribute('data-sprite'), maxPhotos = parseInt(form.getAttribute('data-max-photos'), 10) || 10;
-    var category = $('noteCategory'), stepsBox = $('noteSteps'), extras = $('noteExtras'), text = $('noteText');
+    var category = $('noteCategory'), stepsBox = $('noteSteps'), stepsLeft = $('noteStepsLeft'), extras = $('noteExtras'), text = $('noteText');
     var vehicle = $('noteVehicle'), driverBox = $('noteDriver'), capture = $('noteCapture'), where = $('noteWhere');
     var camera = $('noteCamera'), gallery = $('noteGallery'), sendBtn = $('noteSend'), error = $('noteError');
     var count = $('noteCount'), draftBox = $('noteDraft');
@@ -31,53 +35,144 @@
     var maxVideos = parseInt(form.getAttribute('data-max-videos'), 10) || 1, maxFilmSecs = parseInt(form.getAttribute('data-max-video-seconds'), 10) || 30;
     var maxFilmBytes = parseInt(form.getAttribute('data-max-video-bytes'), 10) || 8388608;
     var filmBtn = $('noteFilm'), filmCancel = $('noteFilmCancel'), filmTime = $('noteFilmTime'), videosBox = $('noteVideos');
-    var camBox = $('noteCam'), camView = $('noteCamView'), videoHint = $('noteVideoHint');
+    var camBox = $('noteCam'), camView = $('noteCamView'), camGo = $('noteCamGo'), camTitle = $('noteCamTitle'), videoHint = $('noteVideoHint');
     var videoHintText = videoHint ? videoHint.textContent : '';
     var plans = [];
     try { plans = JSON.parse($('notePlans').textContent || '[]'); } catch (e) { plans = []; }
 
     // photos: [{ id, stepId (or null), photo (Blob), thumb (Blob), url }]
-    // voices: [{ id, audio (Blob), type, secs, url }]
-    // videos: [{ id, video (Blob), type, secs, thumb (Blob or null), url, thumbUrl }]
-    var state = { key: TLNotes.newKey(), createdAt: Date.now(), photos: [], voices: [], videos: [] };
+    // voices: [{ id, stepId (or null), audio (Blob), type, secs, url }]
+    // videos: [{ id, stepId (or null), video (Blob), type, secs, thumb (Blob or null), url, thumbUrl }]
+    // answers: { stepId: { text } | { yes } | { lat, lng, acc, at } } (Part 9e: location, text and Yes/No steps)
+    var state = { key: TLNotes.newKey(), createdAt: Date.now(), photos: [], voices: [], videos: [], answers: {} };
     var target = null, loc = null, sending = false, nextId = 1, rec = null, cam = null;
+    var stepMessages = {}, locating = {};
 
     function icon(name) { return '<svg class="bi" aria-hidden="true"><use href="' + sprite + '#' + name + '"></use></svg>'; }
-    function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+    // Safe in text and in attribute values (quotes too).
+    function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML.replace(/"/g, '&quot;'); }
+    function clock(secs) { var m = Math.floor(secs / 60), r = secs % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
     function plan() {
         var id = parseInt(category.value, 10);
         for (var i = 0; i < plans.length; i++) if (plans[i].id === id) return plans[i];
         return null;
     }
-    function photoFor(stepId) {
-        for (var i = 0; i < state.photos.length; i++) if (state.photos[i].stepId === stepId) return state.photos[i];
+    function steps() { var p = plan(); return p ? p.steps : []; }
+    function stepById(id) {
+        var list = steps();
+        for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
         return null;
     }
+    function find(list, stepId) {
+        for (var i = 0; i < list.length; i++) if (list[i].stepId === stepId) return list[i];
+        return null;
+    }
+    function photoFor(stepId) { return find(state.photos, stepId); }
     function urlOf(p) { if (!p.url) p.url = URL.createObjectURL(p.thumb || p.photo); return p.url; }
+
+    // ---------- Steps (Part 9e) ----------
+    function answered(a, kind) {
+        if (!a) return false;
+        if (kind === KIND.text) return !!(a.text && a.text.trim());
+        if (kind === KIND.yesno) return a.yes === true || a.yes === false;
+        if (kind === KIND.location) return a.lat != null && a.lng != null;
+        return false;
+    }
+    function done(s) {
+        if (s.kind === KIND.voice) return !!find(state.voices, s.id);
+        if (s.kind === KIND.video) return !!find(state.videos, s.id);
+        if (s.kind === KIND.photo) return !!photoFor(s.id);
+        return answered(state.answers[s.id], s.kind);
+    }
+    function missing() { return steps().filter(function (s) { return s.required && !done(s); }); }
+
+    // What was taken in steps of another category becomes an extra (answers are dropped).
+    function tidy() {
+        var ids = steps().map(function (s) { return s.id; });
+        [state.photos, state.voices, state.videos].forEach(function (list) {
+            list.forEach(function (x) { if (x.stepId && ids.indexOf(x.stepId) < 0) x.stepId = null; });
+        });
+        Object.keys(state.answers).forEach(function (k) { if (ids.indexOf(parseInt(k, 10)) < 0) delete state.answers[k]; });
+    }
+
+    function stepBody(s) {
+        var html = '', a = state.answers[s.id] || {};
+        if (s.kind === KIND.photo) {
+            var ph = photoFor(s.id);
+            html += '<div class="d-flex gap-2 align-items-start">' +
+                (ph ? '<img src="' + urlOf(ph) + '" alt="" class="tl-note-thumb rounded" />' : '<div class="tl-note-thumb tl-note-empty rounded">' + icon('camera') + '</div>') +
+                '<div class="d-flex flex-wrap gap-2">' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary" data-take="' + s.id + '">' + icon('camera') + (ph ? ' Take again' : ' Take photo') + '</button>' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary" data-pick="' + s.id + '">' + icon('images') + ' Gallery</button>' +
+                (ph ? '<button type="button" class="btn btn-sm btn-outline-danger" data-drop="' + ph.id + '" aria-label="Remove photo">' + icon('trash') + '</button>' : '') +
+                '</div></div>';
+        } else if (s.kind === KIND.voice) {
+            var v = find(state.voices, s.id);
+            if (v) {
+                html += '<div class="d-flex align-items-center gap-2"><audio controls preload="metadata" class="flex-grow-1" src="' + voiceUrl(v) + '"></audio>' +
+                    '<span class="small">' + esc(clock(v.secs)) + '</span>' +
+                    '<button type="button" class="btn btn-sm btn-outline-danger" data-drop-voice="' + v.id + '" aria-label="Remove voice note">' + icon('trash') + '</button></div>';
+            } else if (rec && rec.stepId === s.id) {
+                html += '<button type="button" class="btn btn-sm btn-danger" data-step-rec="' + s.id + '">' + icon('stop-fill') + ' Stop</button>';
+            } else {
+                var full = state.voices.length >= maxVoices;
+                html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-step-rec="' + s.id + '"' + (full || cam || rec || sending ? ' disabled' : '') + '>' +
+                    icon('mic-fill') + ' Record</button>' +
+                    (full ? '<div class="small text-body-secondary mt-1">Remove an extra voice note first (' + maxVoices + ' at most).</div>' : '');
+            }
+        } else if (s.kind === KIND.video) {
+            var f = find(state.videos, s.id);
+            if (f) {
+                var still = stillUrl(f);
+                html += '<video controls playsinline preload="metadata" class="w-100 rounded bg-black tl-note-video" src="' + videoUrl(f) + '"' + (still ? ' poster="' + still + '"' : '') + '></video>' +
+                    '<div class="d-flex align-items-center gap-2 mt-1"><span class="small me-auto">' + esc(clock(f.secs) + ' · ' + megabytes(f.video.size) + ' MB') + '</span>' +
+                    '<button type="button" class="btn btn-sm btn-outline-danger" data-drop-video="' + f.id + '" aria-label="Remove video">' + icon('trash') + '</button></div>';
+            } else {
+                var fullV = state.videos.length >= maxVideos;
+                html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-step-film="' + s.id + '"' + (fullV || cam || rec || sending ? ' disabled' : '') + '>' +
+                    icon('camera-video-fill') + ' Record a video</button>' +
+                    (fullV ? '<div class="small text-body-secondary mt-1">Remove the extra video first (' + maxVideos + ' per note).</div>' : '');
+            }
+        } else if (s.kind === KIND.location) {
+            if (answered(a, KIND.location)) {
+                html += '<div class="d-flex flex-wrap align-items-center gap-2"><span class="small text-success">' + icon('geo-alt-fill') + ' ' +
+                    esc('Location added (±' + Math.round(a.acc || 0) + ' m)') + '</span>' +
+                    '<button type="button" class="btn btn-sm btn-outline-secondary" data-step-loc="' + s.id + '">' + icon('arrow-repeat') + ' Again</button>' +
+                    '<button type="button" class="btn btn-sm btn-outline-danger" data-drop-answer="' + s.id + '" aria-label="Remove location">' + icon('trash') + '</button></div>';
+            } else {
+                html += '<button type="button" class="btn btn-sm btn-outline-secondary" data-step-loc="' + s.id + '"' + (locating[s.id] ? ' disabled' : '') + '>' +
+                    icon('geo-alt-fill') + (locating[s.id] ? ' Finding your location…' : ' Add my location') + '</button>';
+            }
+        } else if (s.kind === KIND.text) {
+            html += '<input type="text" class="form-control form-control-sm" maxlength="300" data-step-text="' + s.id + '" value="' + esc(a.text || '') + '" aria-label="' + esc(s.name) + '" />';
+        } else if (s.kind === KIND.yesno) {
+            html += '<div class="btn-group btn-group-sm" role="group" aria-label="' + esc(s.name) + '">' +
+                '<button type="button" class="btn ' + (a.yes === true ? 'btn-success' : 'btn-outline-secondary') + '" data-step-yes="' + s.id + '" data-value="true">' + icon('check-lg') + ' Yes</button>' +
+                '<button type="button" class="btn ' + (a.yes === false ? 'btn-secondary' : 'btn-outline-secondary') + '" data-step-yes="' + s.id + '" data-value="false">' + icon('x-lg') + ' No</button>' +
+                '</div>';
+        }
+        if (stepMessages[s.id]) html += '<div class="small text-danger mt-1">' + esc(stepMessages[s.id]) + '</div>';
+        return html;
+    }
 
     // ---------- Drawing ----------
     function render() {
-        var p = plan(), html = '';
-        // Photos taken for steps of another category become extra photos.
-        var stepIds = p ? p.steps.map(function (s) { return s.id; }) : [];
-        state.photos.forEach(function (ph) { if (ph.stepId && stepIds.indexOf(ph.stepId) < 0) ph.stepId = null; });
-
-        if (p && p.steps.length) {
-            html += '<div class="small text-body-secondary">Photos for this category. Take them in order, or skip any.</div>';
-            p.steps.forEach(function (s, i) {
-                var ph = photoFor(s.id);
-                html += '<div class="border rounded-3 p-2 d-flex gap-2 align-items-start" data-step="' + s.id + '">' +
-                    (ph ? '<img src="' + urlOf(ph) + '" alt="" class="tl-note-thumb rounded" />' : '<div class="tl-note-thumb tl-note-empty rounded">' + icon('camera') + '</div>') +
-                    '<div class="flex-grow-1 min-w-0"><div class="fw-semibold">' + esc('Photo ' + (i + 1) + ' of ' + p.steps.length + ': ' + s.name) + '</div>' +
-                    (s.instruction ? '<div class="small text-body-secondary">' + esc(s.instruction) + '</div>' : '') +
-                    '<div class="d-flex flex-wrap gap-2 mt-2">' +
-                    '<button type="button" class="btn btn-sm btn-outline-secondary" data-take="' + s.id + '">' + icon('camera') + (ph ? ' Take again' : ' Take photo') + '</button>' +
-                    '<button type="button" class="btn btn-sm btn-outline-secondary" data-pick="' + s.id + '">' + icon('images') + ' Gallery</button>' +
-                    (ph ? '<button type="button" class="btn btn-sm btn-outline-danger" data-drop="' + ph.id + '" aria-label="Remove photo">' + icon('trash') + '</button>' : '') +
-                    '</div></div></div>';
+        tidy();
+        var list = steps(), html = '';
+        if (list.length) {
+            html += '<div class="small text-body-secondary">Steps for this category. Do them in order; any not marked Required can be skipped.</div>';
+            list.forEach(function (s, i) {
+                var ok = done(s);
+                html += '<div class="border rounded-3 p-2' + (ok ? ' tl-note-step-done' : '') + '" data-step="' + s.id + '" data-step-kind="' + s.kind + '">' +
+                    '<div class="d-flex flex-wrap align-items-center gap-1 mb-1"><span class="fw-semibold">' + esc('Step ' + (i + 1) + ' of ' + list.length + ': ' + s.name) + '</span>' +
+                    (s.required ? '<span class="badge text-bg-warning" data-required>Required</span>' : '') +
+                    (ok ? '<span class="text-success ms-auto" data-step-ok>' + icon('check-lg') + '</span>' : '') + '</div>' +
+                    (s.instruction ? '<div class="small text-body-secondary mb-2">' + esc(s.instruction) + '</div>' : '') +
+                    stepBody(s) + '</div>';
             });
         }
         stepsBox.innerHTML = html;
+        showLeft();
 
         var ex = '';
         state.photos.forEach(function (ph) {
@@ -90,6 +185,19 @@
         count.textContent = n === 0 ? '' : (n === 1 ? '1 photo' : n + ' photos') + (n >= maxPhotos ? ' (the most for one note)' : '');
         form.querySelectorAll('[data-take="extra"],[data-pick="extra"]').forEach(function (b) { b.disabled = n >= maxPhotos; });
     }
+    // "Required, not done yet: Seal number" under the steps (updated without drawing them again, so typing keeps its place).
+    function showLeft() {
+        if (!stepsLeft) return;
+        var left = missing();
+        stepsLeft.hidden = left.length === 0;
+        stepsLeft.className = 'small mt-2 text-danger';
+        stepsLeft.textContent = left.length ? 'Required, not done yet: ' + left.map(function (s) { return s.name; }).join(', ') : '';
+        stepsBox.querySelectorAll('[data-step]').forEach(function (box) {
+            var s = stepById(parseInt(box.getAttribute('data-step'), 10));
+            if (s) box.classList.toggle('tl-note-step-done', done(s));
+        });
+    }
+    function drawAll() { render(); renderVoices(); renderVideos(); }
 
     // ---------- Photos ----------
     function toBlob(c, q) { return new Promise(function (r) { c.toBlob(r, 'image/jpeg', q); }); }
@@ -152,14 +260,59 @@
             state.photos = state.photos.filter(function (p) { if (p.id === id && p.url) URL.revokeObjectURL(p.url); return p.id !== id; });
             render(); save();
         }
+        else if (b.hasAttribute('data-drop-voice')) dropVoice(parseInt(b.getAttribute('data-drop-voice'), 10));
+        else if (b.hasAttribute('data-drop-video')) dropVideo(parseInt(b.getAttribute('data-drop-video'), 10));
+        else if (b.hasAttribute('data-step-rec')) {
+            var rs = parseInt(b.getAttribute('data-step-rec'), 10);
+            if (rec && rec.stepId === rs) stopRecording(); else if (!rec) startRecording(rs);
+        }
+        else if (b.hasAttribute('data-step-film')) openCamera(parseInt(b.getAttribute('data-step-film'), 10));
+        else if (b.hasAttribute('data-step-loc')) locate(parseInt(b.getAttribute('data-step-loc'), 10));
+        else if (b.hasAttribute('data-step-yes')) {
+            var ys = parseInt(b.getAttribute('data-step-yes'), 10);
+            state.answers[ys] = { yes: b.getAttribute('data-value') === 'true' };
+            render(); save();
+        }
+        else if (b.hasAttribute('data-drop-answer')) {
+            delete state.answers[parseInt(b.getAttribute('data-drop-answer'), 10)];
+            render(); save();
+        }
     });
-    category.addEventListener('change', function () { render(); save(); });
+    // Text steps: kept as typed, without drawing the steps again.
+    stepsBox.addEventListener('input', function (e) {
+        var input = e.target.closest('[data-step-text]');
+        if (!input) return;
+        var id = parseInt(input.getAttribute('data-step-text'), 10);
+        if (input.value) state.answers[id] = { text: input.value }; else delete state.answers[id];
+        showLeft();
+        save();
+    });
+    category.addEventListener('change', function () { drawAll(); save(); });
     text.addEventListener('input', function () { save(); });
     if (vehicle) vehicle.addEventListener('change', save);
     if (driverBox) driverBox.addEventListener('change', save);
 
-    // ---------- Voice notes (Part 9c) ----------
-    function clock(secs) { var m = Math.floor(secs / 60), r = secs % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
+    // ---------- Location steps (Part 9e) ----------
+    function locate(stepId) {
+        if (locating[stepId]) return;
+        delete stepMessages[stepId];
+        if (!navigator.geolocation) { stepMessages[stepId] = 'This phone cannot give its location here.'; render(); return; }
+        locating[stepId] = true;
+        render();
+        navigator.geolocation.getCurrentPosition(function (pos) {
+            delete locating[stepId];
+            state.answers[stepId] = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy, at: pos.timestamp || Date.now() };
+            render(); save();
+        }, function (err) {
+            delete locating[stepId];
+            stepMessages[stepId] = err && err.code === 1
+                ? 'The location is not allowed. Allow it for this site in the browser settings, then try again.'
+                : 'The location could not be found. Go outside or wait a moment, then try again.';
+            render();
+        }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 30000 });
+    }
+
+    // ---------- Voice notes (Part 9c; Part 9e: also in a voice step) ----------
     function voiceUrl(v) { if (!v.url) v.url = URL.createObjectURL(v.audio); return v.url; }
     function voiceMessage(message) {
         if (!voiceHint) return;
@@ -168,11 +321,13 @@
         voiceHint.classList.toggle('text-body-secondary', !message);
     }
     function renderVoices() {
-        var html = '';
-        state.voices.forEach(function (v, i) {
+        var html = '', n = 0;
+        state.voices.forEach(function (v) {
+            if (v.stepId) return;
+            n++;
             html += '<div class="border rounded-3 p-2" data-voice="' + v.id + '">' +
                 '<div class="d-flex align-items-center gap-2 mb-1"><span class="small fw-semibold me-auto">' + icon('mic-fill') + ' ' +
-                esc('Voice note ' + (i + 1) + ' · ' + clock(v.secs)) + '</span>' +
+                esc('Voice note ' + n + ' · ' + clock(v.secs)) + '</span>' +
                 '<button type="button" class="btn btn-sm btn-outline-danger" data-drop-voice="' + v.id + '" aria-label="Remove voice note">' + icon('trash') + '</button></div>' +
                 '<audio controls preload="metadata" class="w-100" src="' + voiceUrl(v) + '"></audio></div>';
         });
@@ -180,9 +335,14 @@
         voiceButton();
     }
     function voiceButton() {
-        if (rec) return;
-        recBtn.disabled = state.voices.length >= maxVoices || sending || !!cam;
+        if (rec && !rec.stepId) return;
+        recBtn.disabled = state.voices.length >= maxVoices || sending || !!cam || !!rec;
         recBtn.innerHTML = icon('mic-fill') + (state.voices.length >= maxVoices ? ' ' + maxVoices + ' voice notes (the most)' : ' Record a voice note');
+    }
+    function dropVoice(id) {
+        state.voices = state.voices.filter(function (v) { if (v.id === id && v.url) URL.revokeObjectURL(v.url); return v.id !== id; });
+        drawAll();
+        save();
     }
     // Send waits while a voice note or a video is being recorded.
     function updateSend() { sendBtn.disabled = sending || !!rec || !!cam; }
@@ -196,16 +356,27 @@
     function showTime() {
         if (!rec) return;
         var secs = Math.min(maxSecs, Math.floor((Date.now() - rec.start) / 1000));
-        recTime.textContent = '● ' + clock(secs) + ' / ' + clock(maxSecs);
+        var label = '● ' + clock(secs) + ' / ' + clock(maxSecs);
+        if (rec.stepId) {
+            var b = stepsBox.querySelector('[data-step-rec="' + rec.stepId + '"]');
+            if (b) b.innerHTML = icon('stop-fill') + ' Stop ' + esc(label);
+        } else {
+            recTime.textContent = label;
+        }
         if (Date.now() - rec.start >= maxSecs * 1000) stopRecording();
     }
-    function startRecording() {
+    function recordMessage(stepId, message) {
+        if (stepId) { stepMessages[stepId] = message; render(); } else voiceMessage(message);
+    }
+    function startRecording(stepId) {
+        stepId = stepId || null;
         voiceMessage('');
+        if (stepId) delete stepMessages[stepId];
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-            voiceMessage('This browser cannot record a voice note. Write the note instead.');
+            recordMessage(stepId, 'This browser cannot record a voice note. Write the note instead.');
             return;
         }
-        if (state.voices.length >= maxVoices || cam) return;
+        if (state.voices.length >= maxVoices || cam || rec) return;
         recBtn.disabled = true;
         navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
             var type = mimeType(), recorder = null;
@@ -216,27 +387,33 @@
             }
             if (!recorder) {
                 stopStream(stream);
-                recBtn.disabled = false;
-                voiceMessage('This phone cannot record here. Write the note instead.');
+                voiceButton();
+                recordMessage(stepId, 'This phone cannot record here. Write the note instead.');
                 return;
             }
-            var cur = { recorder: recorder, stream: stream, chunks: [], start: Date.now(), timer: null };
+            var cur = { recorder: recorder, stream: stream, chunks: [], start: Date.now(), timer: null, stepId: stepId };
             rec = cur;
             recorder.ondataavailable = function (e) { if (e.data && e.data.size) cur.chunks.push(e.data); };
             recorder.onstop = function () { finishRecording(cur); };
             recorder.start(1000);
             cur.timer = setInterval(showTime, 250);
-            recBtn.disabled = false;
-            recBtn.classList.remove('btn-outline-secondary');
-            recBtn.classList.add('btn-danger');
-            recBtn.innerHTML = icon('stop-fill') + ' Stop';
-            recTime.hidden = false;
+            if (stepId) {
+                recBtn.disabled = true;
+                render();
+            } else {
+                recBtn.disabled = false;
+                recBtn.classList.remove('btn-outline-secondary');
+                recBtn.classList.add('btn-danger');
+                recBtn.innerHTML = icon('stop-fill') + ' Stop';
+                recTime.hidden = false;
+                render();
+            }
             updateSend();
             filmButton();
             showTime();
         }, function (err) {
-            recBtn.disabled = false;
-            voiceMessage(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
+            voiceButton();
+            recordMessage(stepId, err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
                 ? 'The microphone is not allowed. Allow it for this site in the browser settings, then try again.'
                 : 'The microphone cannot be used now. Try again, or write the note instead.');
         });
@@ -260,28 +437,22 @@
         recBtn.classList.add('btn-outline-secondary');
         recTime.hidden = true;
         updateSend();
-        filmButton();
-        if (audio.size > 0 && state.voices.length < maxVoices) state.voices.push({ id: nextId++, audio: audio, type: type, secs: secs });
-        else if (audio.size === 0) voiceMessage('Nothing was recorded. Try again.');
-        renderVoices();
+        if (audio.size > 0 && state.voices.length < maxVoices) {
+            if (cur.stepId && !stepById(cur.stepId)) cur.stepId = null;
+            if (cur.stepId && find(state.voices, cur.stepId)) cur.stepId = null;
+            state.voices.push({ id: nextId++, stepId: cur.stepId, audio: audio, type: type, secs: secs });
+        } else if (audio.size === 0) recordMessage(cur.stepId, 'Nothing was recorded. Try again.');
+        drawAll();
         save();
     }
     recBtn.addEventListener('click', function () {
         if (sending) return;
-        if (rec) stopRecording(); else startRecording();
+        if (rec && !rec.stepId) stopRecording(); else if (!rec) startRecording(null);
     });
     // The phone locks or the driver opens another app: keep what was said so far.
     document.addEventListener('visibilitychange', function () { if (document.hidden) stopRecording(); });
-    voicesBox.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-drop-voice]');
-        if (!b || sending) return;
-        var id = parseInt(b.getAttribute('data-drop-voice'), 10);
-        state.voices = state.voices.filter(function (v) { if (v.id === id && v.url) URL.revokeObjectURL(v.url); return v.id !== id; });
-        renderVoices();
-        save();
-    });
 
-    // ---------- Video (Part 9d) ----------
+    // ---------- Video (Part 9d; Part 9e: also in a video step, the camera full screen) ----------
     function videoUrl(v) { if (!v.url) v.url = URL.createObjectURL(v.video); return v.url; }
     function stillUrl(v) { if (!v.thumbUrl && v.thumb) v.thumbUrl = URL.createObjectURL(v.thumb); return v.thumbUrl; }
     function megabytes(bytes) { return (bytes / 1048576).toFixed(1); }
@@ -291,13 +462,17 @@
         videoHint.classList.toggle('text-danger', !!(message && isError));
         videoHint.classList.toggle('text-body-secondary', !(message && isError));
     }
+    function filmMessage(stepId, message) {
+        if (stepId) { stepMessages[stepId] = message; render(); } else videoMessage(message, true);
+    }
     function renderVideos() {
-        var html = '';
-        state.videos.forEach(function (v, i) {
+        var html = '', n = 0, free = state.videos.filter(function (v) { return !v.stepId; });
+        free.forEach(function (v) {
+            n++;
             var still = stillUrl(v);
             html += '<div class="border rounded-3 p-2" data-video="' + v.id + '">' +
                 '<div class="d-flex align-items-center gap-2 mb-1"><span class="small fw-semibold me-auto">' + icon('camera-video-fill') + ' ' +
-                esc((state.videos.length > 1 ? 'Video ' + (i + 1) : 'Video') + ' · ' + clock(v.secs) + ' · ' + megabytes(v.video.size) + ' MB') + '</span>' +
+                esc((free.length > 1 ? 'Video ' + n : 'Video') + ' · ' + clock(v.secs) + ' · ' + megabytes(v.video.size) + ' MB') + '</span>' +
                 '<button type="button" class="btn btn-sm btn-outline-danger" data-drop-video="' + v.id + '" aria-label="Remove video">' + icon('trash') + '</button></div>' +
                 '<video controls playsinline preload="metadata" class="w-100 rounded bg-black tl-note-video" src="' + videoUrl(v) + '"' +
                 (still ? ' poster="' + still + '"' : '') + '></video></div>';
@@ -306,10 +481,17 @@
         filmButton();
     }
     function filmButton() {
-        if (cam) return;
         var full = state.videos.length >= maxVideos;
-        filmBtn.disabled = full || sending || !!rec;
+        filmBtn.disabled = full || sending || !!rec || !!cam;
         filmBtn.innerHTML = icon('camera-video-fill') + (full ? (maxVideos === 1 ? ' 1 video (the most)' : ' ' + maxVideos + ' videos (the most)') : ' Record a video');
+    }
+    function dropVideo(id) {
+        state.videos = state.videos.filter(function (v) {
+            if (v.id === id) { if (v.url) URL.revokeObjectURL(v.url); if (v.thumbUrl) URL.revokeObjectURL(v.thumbUrl); }
+            return v.id !== id;
+        });
+        drawAll();
+        save();
     }
     function videoType() {
         // VP8 is the lightest for a phone to record; an iPhone records MP4.
@@ -332,9 +514,7 @@
         } catch (e) { return Promise.resolve(null); }
     }
     function cameraLook(recording) {
-        filmBtn.classList.remove('btn-outline-secondary');
-        filmBtn.classList.add('btn-danger');
-        filmBtn.innerHTML = recording ? icon('stop-fill') + ' Stop' : icon('camera-video-fill') + ' Start';
+        camGo.innerHTML = recording ? icon('stop-fill') + ' Stop' : icon('camera-video-fill') + ' Start';
         filmCancel.hidden = recording;
         filmTime.hidden = !recording;
     }
@@ -343,19 +523,17 @@
         try { camView.pause(); } catch (e) { }
         camView.srcObject = null;
         camBox.hidden = true;
-        filmCancel.hidden = true;
         filmTime.hidden = true;
-        filmBtn.classList.remove('btn-danger');
-        filmBtn.classList.add('btn-outline-secondary');
         if (cam === cur) cam = null;
         updateSend();
-        filmButton();
-        voiceButton();
+        drawAll();
     }
-    function openCamera() {
+    function openCamera(stepId) {
+        stepId = stepId || null;
         videoMessage('');
+        if (stepId) delete stepMessages[stepId];
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-            videoMessage('This browser cannot record a video. Take photos instead.', true);
+            filmMessage(stepId, 'This browser cannot record a video. Take photos instead.');
             return;
         }
         if (state.videos.length >= maxVideos || rec || cam) return;
@@ -366,23 +544,23 @@
             // No microphone (or it is not allowed): a video without sound is still a video.
             return navigator.mediaDevices.getUserMedia({ video: picture }).then(function (stream) { noSound = true; return stream; });
         }).then(function (stream) {
-            if (sending || rec || state.videos.length >= maxVideos) { stopStream(stream); filmButton(); return; }
-            cam = { stream: stream, recorder: null, chunks: [], start: 0, timer: null, thumb: null };
+            if (sending || rec || cam || state.videos.length >= maxVideos) { stopStream(stream); filmButton(); return; }
+            var step = stepId ? stepById(stepId) : null;
+            cam = { stream: stream, recorder: null, chunks: [], start: 0, timer: null, thumb: null, stepId: step ? step.id : null };
             camView.srcObject = stream;
             var playing = camView.play();
             if (playing && playing.catch) playing.catch(function () { });
-            camBox.hidden = false;
-            filmBtn.disabled = false;
+            camTitle.textContent = (step ? step.name + ': ' : '') + (noSound ? 'no microphone, the video has no sound. ' : '') +
+                'Point the camera, then tap Start. Up to ' + maxFilmSecs + ' seconds.';
             cameraLook(false);
+            camBox.hidden = false;
             updateSend();
-            voiceButton();
-            videoMessage(noSound ? 'No microphone: the video is recorded without sound. Point the camera, then tap Start.' : 'Point the camera, then tap Start.');
+            drawAll();
         }, function (err) {
-            filmBtn.disabled = false;
             filmButton();
-            videoMessage(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
+            filmMessage(stepId, err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
                 ? 'The camera is not allowed. Allow the camera and microphone for this site in the browser settings, then try again.'
-                : 'The camera cannot be used now. Try again, or take photos instead.', true);
+                : 'The camera cannot be used now. Try again, or take photos instead.');
         });
     }
     function showFilmTime() {
@@ -402,8 +580,9 @@
             try { recorder = new MediaRecorder(cur.stream); } catch (e2) { recorder = null; }
         }
         if (!recorder) {
+            var sid = cur.stepId;
             closeCamera(cur);
-            videoMessage('This phone cannot record a video here. Take photos instead.', true);
+            filmMessage(sid, 'This phone cannot record a video here. Take photos instead.');
             return;
         }
         cur.recorder = recorder;
@@ -413,7 +592,6 @@
         recorder.start(1000);
         cur.timer = setInterval(showFilmTime, 250);
         cameraLook(true);
-        videoMessage('');
         showFilmTime();
         // The still picture: a moment after the start, when the camera has settled.
         setTimeout(function () {
@@ -434,42 +612,41 @@
         var type = cur.recorder.mimeType || (cur.chunks[0] && cur.chunks[0].type) || 'video/webm';
         var video = new Blob(cur.chunks, { type: type });
         (cur.thumb ? Promise.resolve(cur.thumb) : grabStill()).then(function (thumb) {
+            var stepId = cur.stepId && stepById(cur.stepId) && !find(state.videos, cur.stepId) ? cur.stepId : null;
+            if (video.size === 0) filmMessage(cur.stepId, 'Nothing was recorded. Try again.');
+            else if (video.size > maxFilmBytes) filmMessage(cur.stepId, 'This video is too big to send (' + megabytes(video.size) + ' MB). Record a shorter one.');
+            else if (state.videos.length < maxVideos) state.videos.push({ id: nextId++, stepId: stepId, video: video, type: type, secs: secs, thumb: thumb || null });
             closeCamera(cur);
-            if (video.size === 0) videoMessage('Nothing was recorded. Try again.', true);
-            else if (video.size > maxFilmBytes) videoMessage('This video is too big to send (' + megabytes(video.size) + ' MB). Record a shorter one.', true);
-            else if (state.videos.length < maxVideos) state.videos.push({ id: nextId++, video: video, type: type, secs: secs, thumb: thumb || null });
-            renderVideos();
             save();
         });
     }
-    filmBtn.addEventListener('click', function () {
-        if (sending) return;
-        if (!cam) openCamera();
-        else if (!cam.recorder) startFilming();
-        else stopFilming();
+    filmBtn.addEventListener('click', function () { if (!sending && !cam) openCamera(null); });
+    camGo.addEventListener('click', function () {
+        if (!cam) return;
+        if (!cam.recorder) startFilming(); else stopFilming();
     });
     filmCancel.addEventListener('click', function () {
-        if (cam && !cam.recorder) { closeCamera(cam); videoMessage(''); }
+        if (cam && !cam.recorder) closeCamera(cam);
     });
     // The phone locks or the driver opens another app: keep what was filmed so far; an open camera just closes.
     document.addEventListener('visibilitychange', function () {
         if (!document.hidden || !cam) return;
         if (cam.recorder) stopFilming(); else closeCamera(cam);
     });
-    videosBox.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-drop-video]');
-        if (!b || sending) return;
-        var id = parseInt(b.getAttribute('data-drop-video'), 10);
-        state.videos = state.videos.filter(function (v) {
-            if (v.id === id) { if (v.url) URL.revokeObjectURL(v.url); if (v.thumbUrl) URL.revokeObjectURL(v.thumbUrl); }
-            return v.id !== id;
-        });
-        renderVideos();
-        save();
-    });
 
     // ---------- Draft ----------
     var saveTimer = null;
+    function answerList() {
+        var list = [];
+        steps().forEach(function (s) {
+            var a = state.answers[s.id];
+            if (!answered(a, s.kind)) return;
+            if (s.kind === KIND.text) list.push({ stepId: s.id, text: a.text.trim() });
+            else if (s.kind === KIND.yesno) list.push({ stepId: s.id, yes: a.yes });
+            else list.push({ stepId: s.id, lat: a.lat, lng: a.lng, acc: a.acc, at: a.at });
+        });
+        return list;
+    }
     function snapshot() {
         return {
             key: state.key,
@@ -480,8 +657,9 @@
             driverId: driverBox && driverBox.value ? parseInt(driverBox.value, 10) : null,
             captureId: capture ? parseInt(capture.value, 10) : null,
             photos: state.photos.map(function (p) { return { stepId: p.stepId, photo: p.photo, thumb: p.thumb }; }),
-            voices: state.voices.map(function (v) { return { audio: v.audio, type: v.type, secs: v.secs }; }),
-            videos: state.videos.map(function (v) { return { video: v.video, type: v.type, secs: v.secs, thumb: v.thumb }; })
+            voices: state.voices.map(function (v) { return { stepId: v.stepId, audio: v.audio, type: v.type, secs: v.secs }; }),
+            videos: state.videos.map(function (v) { return { stepId: v.stepId, video: v.video, type: v.type, secs: v.secs, thumb: v.thumb }; }),
+            answers: answerList()
         };
     }
     function save() {
@@ -497,9 +675,16 @@
         if (driverBox && d.driverId != null) driverBox.value = String(d.driverId);
         state.photos = (d.photos || []).map(function (p) { return { id: nextId++, stepId: p.stepId, photo: p.photo, thumb: p.thumb }; });
         state.voices = (d.voices || []).filter(function (v) { return v && v.audio; }).slice(0, maxVoices)
-            .map(function (v) { return { id: nextId++, audio: v.audio, type: v.type, secs: v.secs || 1 }; });
+            .map(function (v) { return { id: nextId++, stepId: v.stepId || null, audio: v.audio, type: v.type, secs: v.secs || 1 }; });
         state.videos = (d.videos || []).filter(function (v) { return v && v.video; }).slice(0, maxVideos)
-            .map(function (v) { return { id: nextId++, video: v.video, type: v.type, secs: v.secs || 1, thumb: v.thumb || null }; });
+            .map(function (v) { return { id: nextId++, stepId: v.stepId || null, video: v.video, type: v.type, secs: v.secs || 1, thumb: v.thumb || null }; });
+        state.answers = {};
+        (d.answers || []).forEach(function (a) {
+            if (!a || !a.stepId) return;
+            if (a.text != null) state.answers[a.stepId] = { text: a.text };
+            else if (a.yes === true || a.yes === false) state.answers[a.stepId] = { yes: a.yes };
+            else if (a.lat != null) state.answers[a.stepId] = { lat: a.lat, lng: a.lng, acc: a.acc, at: a.at };
+        });
         draftBox.hidden = false;
     }
     $('noteFresh').addEventListener('click', function () {
@@ -525,14 +710,43 @@
     // ---------- Send ----------
     function showError(message) { error.textContent = message; error.hidden = !message; }
 
+    // Part 9e: a driver is asked before sending without required steps; the note is still sent (flagged). The office is never asked.
+    function askMissing(left) {
+        var names = left.map(function (s) { return s.name; }).join(', ');
+        var message = (left.length === 1 ? '1 required step is not done: ' : left.length + ' required steps are not done: ') + names +
+            '. The note is sent and the office sees what is missing.';
+        var box = $('noteMissing');
+        if (!box || !window.bootstrap || !bootstrap.Modal) return Promise.resolve(window.confirm(message + ' Send anyway?'));
+        $('noteMissingText').textContent = message;
+        return new Promise(function (resolve) {
+            var modal = bootstrap.Modal.getOrCreateInstance(box), yes = false;
+            var go = $('noteMissingSend');
+            function onYes() { yes = true; modal.hide(); }
+            function onHidden() {
+                go.removeEventListener('click', onYes);
+                box.removeEventListener('hidden.bs.modal', onHidden);
+                resolve(yes);
+            }
+            go.addEventListener('click', onYes);
+            box.addEventListener('hidden.bs.modal', onHidden);
+            modal.show();
+        });
+    }
+
     sendBtn.addEventListener('click', function () {
         if (sending || rec || cam) return;
         var item = snapshot();
-        if (!item.text.trim() && item.photos.length === 0 && item.voices.length === 0 && item.videos.length === 0) {
+        if (!item.text.trim() && item.photos.length === 0 && item.voices.length === 0 && item.videos.length === 0 && item.answers.length === 0) {
             showError('Write something or add a photo, a voice note or a video.');
             return;
         }
         showError('');
+        var left = driver ? missing() : [];
+        (left.length ? askMissing(left) : Promise.resolve(true)).then(function (go) { if (go) send(item); });
+    });
+
+    function send(item) {
+        if (sending) return;
         item.text = item.text.trim();
         // Photos for steps first, in the plan's order; the server keeps that order too.
         if (loc && driver) { item.lat = loc.lat; item.lng = loc.lng; item.acc = loc.acc; item.locAt = loc.at; }
@@ -556,17 +770,15 @@
                 sending = false;
                 sendBtn.disabled = false;
                 sendBtn.textContent = 'Send note';
-                renderVoices();
-                renderVideos();
+                drawAll();
                 showError(e.message);
             });
-    });
+    }
 
     // ---------- Start ----------
     TLNotes.loadDraft(mode).then(function (d) {
-        if (d && ((d.text && d.text.trim()) || (d.photos && d.photos.length) || (d.voices && d.voices.length) || (d.videos && d.videos.length) || d.categoryId)) restore(d);
-        render();
-        renderVoices();
-        renderVideos();
-    }, function () { render(); renderVoices(); renderVideos(); });
+        if (d && ((d.text && d.text.trim()) || (d.photos && d.photos.length) || (d.voices && d.voices.length) || (d.videos && d.videos.length) ||
+            (d.answers && d.answers.length) || d.categoryId)) restore(d);
+        drawAll();
+    }, function () { drawAll(); });
 })();
