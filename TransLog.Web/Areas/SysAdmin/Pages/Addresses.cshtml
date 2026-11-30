@@ -40,9 +40,10 @@
                 <dt class="col-7 fw-normal text-body-secondary">Given up (5 failed tries)</dt>
                 <dd class="col-5 mb-1" data-gave-up>@Model.GaveUp</dd>
             </dl>
+            <a class="btn btn-outline-secondary btn-sm mt-2" asp-page="/AddressLog" data-address-log-link>@Icons.Svg("list-check") Last 100 lookups</a>
             @if (Model.GaveUp > 0)
             {
-                <form method="post" asp-page="/Addresses" asp-page-handler="Retry" class="mt-2">
+                <form method="post" asp-page="/Addresses" asp-page-handler="Retry" class="d-inline-block mt-2 ms-2">
                     <button type="submit" class="btn btn-outline-primary btn-sm">@Icons.Svg("arrow-repeat") Try again</button>
                 </form>
             }

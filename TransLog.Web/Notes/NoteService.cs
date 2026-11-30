@@ -248,7 +248,7 @@ public sealed record NoteAnswerResult(bool Ok, string? Error = null, string? Ste
 /// vehicle, driver or slip that does not fit is simply left off, and photos that cannot be used are skipped. Only an
 /// empty note (no text, no photo) is refused.
 /// </summary>
-public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, CaptureLive live, TransLog.Web.Ai.AiQueue aiQueue, ILogger<NoteService> log)
+public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, CaptureLive live, TransLog.Web.Ai.AiQueue aiQueue, TransLog.Web.Places.AddressQueue addressQueue, ILogger<NoteService> log)
 {
     /// <summary>The notes this user may see: a driver only his own; office users every note of the company (tenant filter).</summary>
     public IQueryable<Note> Visible(ClaimsPrincipal user)
@@ -536,6 +536,7 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
         }
 
         await live.NoteAsync(companyId, note.Id, userId);
+        addressQueue.Wake(); // Part 9g fix 1: the address of its location is looked up at once
         if (note.Attachments.Any(a => a.AiResult == NoteCheckResult.Waiting))
             aiQueue.Wake();
         return new NoteSaveResult(true, note.Id, Skipped: skipped);

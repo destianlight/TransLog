@@ -165,6 +165,17 @@ public class Part9gTests(TestApp app) : IClassFixture<TestApp>
         var note = await NoteFlow.InDbAsync(app, db => db.Notes.IgnoreQueryFilters().SingleAsync(n => n.Id == noteId));
         Assert.Equal("R524, near Thohoyandou, Thulamela, Limpopo", note.Address);
 
+        // Fix 1: the SysAdmin log says what happened: the slip went to Geo, the note reused the saved address.
+        var log = await NoteFlow.InDbAsync(app, db => db.AddressLogs.AsNoTracking().Where(l => l.RowId == slip && l.Kind == AddressKind.SlipPhoto
+            || l.RowId == noteId && l.Kind == AddressKind.Note).OrderBy(l => l.Id).ToListAsync());
+        Assert.Equal(2, log.Count);
+        Assert.Equal(AddressOutcome.Geo, log[0].Outcome);
+        Assert.StartsWith("Geo: found", log[0].Trail);
+        Assert.Equal("R524, near Thohoyandou, Thulamela, Limpopo", log[0].Address);
+        Assert.Equal(AddressOutcome.SavedReused, log[1].Outcome);
+        Assert.StartsWith("Saved address within 50 m", log[1].Trail);
+        Assert.Equal(image.CompanyId, log[0].CompanyId);
+
         // Driver: slip page, My slips, note page, My notes.
         var slipPage = Decode(await NoteFlow.HtmlAsync(phone, "/driver/slips/" + slip));
         Assert.Contains("R524, near Thohoyandou, Thulamela, Limpopo", slipPage);
@@ -200,6 +211,10 @@ public class Part9gTests(TestApp app) : IClassFixture<TestApp>
         Assert.Null(image.Address);
         Assert.Equal(1, image.AddressTries);
         Assert.True(image.AddressAt > DateTime.UtcNow.AddMinutes(4)); // the first wait is 5 minutes
+        var failedLog = await NoteFlow.InDbAsync(app, db => db.AddressLogs.AsNoTracking().SingleAsync(l => l.RowId == slip && l.Kind == AddressKind.SlipPhoto));
+        Assert.Equal(AddressOutcome.Failed, failedLog.Outcome);
+        Assert.Contains("Geo: failed (no answer within 3 s)", failedLog.Trail);
+        Assert.Equal(1, failedLog.Attempt);
 
         // Not looked at again before its time.
         var callsBefore = down.Calls;
@@ -212,6 +227,45 @@ public class Part9gTests(TestApp app) : IClassFixture<TestApp>
         await WithAsync(new IAddressLookup[] { up }, (_, _, f) => f.FillAsync(50));
         image = await NoteFlow.InDbAsync(app, db => db.CaptureImages.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.CaptureId == slip));
         Assert.Equal("N8, Bloemfontein, Free State", image.Address);
+        var tries = await NoteFlow.InDbAsync(app, db => db.AddressLogs.AsNoTracking().Where(l => l.RowId == slip && l.Kind == AddressKind.SlipPhoto)
+            .OrderBy(l => l.Id).Select(l => l.Outcome).ToListAsync());
+        Assert.Equal(new[] { AddressOutcome.Failed, AddressOutcome.Geo }, tries.ToArray());
+    }
+
+    [Fact]
+    public async Task A_new_slip_wakes_the_address_worker_and_the_log_page_shows_the_last_lookups()
+    {
+        // The queue completes its Signal when woken, and each wake gives a fresh Signal.
+        var queue = new AddressQueue();
+        var first = queue.Signal;
+        Assert.False(first.IsCompleted);
+        queue.Wake();
+        Assert.True(first.IsCompleted);
+        Assert.False(queue.Signal.IsCompleted);
+
+        // Saving a slip wakes the real queue (the worker itself is off in tests).
+        var owner = await _s.CompanyWithOwnerAsync("Address Test Four", "owner@address-four.test");
+        var vehicle = await NoteFlow.AddVehicleAsync(owner, "AD 400 LP");
+        var driver = await NoteFlow.AddDriverWithLoginAsync(app, owner, "Naledi", "Addressfour", "0829710004");
+        await NoteFlow.LinkAsync(owner, driver, vehicle);
+        var phone = await _s.LoginAsync("0829710004", "driver1");
+        var real = app.Services.GetRequiredService<AddressQueue>();
+        var waiting = real.Signal;
+        await SlipWithLocationAsync(phone, "-26.200000", "28.040000");
+        Assert.True(waiting.IsCompleted);
+
+        // The log page: empty message for a company user (404), lines and counts for a SysAdmin.
+        var geo = new FakeLookup(AddressSource.Geo, (_, _) => Found("M1, Johannesburg, Gauteng"));
+        await WithAsync(new IAddressLookup[] { geo }, (_, _, f) => f.FillAsync(50));
+        var admin = await _s.AdminAsync();
+        var page = Decode(await NoteFlow.HtmlAsync(admin, "/sysadmin/addresslog"));
+        Assert.Contains("data-log-line", page);
+        Assert.Contains("M1, Johannesburg, Gauteng", page);
+        Assert.Contains("Address Test Four", page);
+        Assert.Contains("Geo: found", page);
+        Assert.Contains("data-log-counts", page);
+        Assert.Contains("data-address-log-link", Decode(await NoteFlow.HtmlAsync(admin, "/sysadmin/addresses")));
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync("/sysadmin/addresslog")).StatusCode);
     }
 
     [Fact]

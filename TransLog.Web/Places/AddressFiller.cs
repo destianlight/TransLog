@@ -1,12 +1,36 @@
+using System.Diagnostics;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using TransLog.Web.Ai;
 using TransLog.Web.Data;
 
 namespace TransLog.Web.Places;
 
 /// <summary>Part 9g: the address for one point, and where it came from.</summary>
 public sealed record ResolvedAddress(LookupStatus Status, string Address = "", AddressSource Source = AddressSource.None,
-    bool Approximate = false, bool FromSaved = false);
+    bool Approximate = false, bool FromSaved = false)
+{
+    /// <summary>Part 9g fix 1: the steps on the way, for the SysAdmin log ("Geo: failed (…) 3012 ms; Nominatim: found 420 ms").</summary>
+    public string Trail { get; init; } = "";
+
+    /// <summary>Milliseconds the whole lookup took.</summary>
+    public int Ms { get; init; }
+
+    public AddressOutcome? Outcome => Status switch
+    {
+        LookupStatus.Found when FromSaved => AddressOutcome.SavedReused,
+        LookupStatus.Found => Source switch
+        {
+            AddressSource.Geo => AddressOutcome.Geo,
+            AddressSource.Nominatim => AddressOutcome.Nominatim,
+            _ => AddressOutcome.Geoapify,
+        },
+        LookupStatus.NothingHere => AddressOutcome.NothingHere,
+        LookupStatus.Failed => AddressOutcome.Failed,
+        _ => null,
+    };
+}
 
 /// <summary>
 /// Part 9g: finds the address of a point. First a saved address within 50 m and under 6 months old (no call);
@@ -21,17 +45,35 @@ public class AddressResolver(AppDbContext db, IEnumerable<IAddressLookup> lookup
 
     public async Task<ResolvedAddress> ResolveAsync(decimal latitude, decimal longitude, CancellationToken ct = default)
     {
+        var total = Stopwatch.StartNew();
         if (await NearestSavedAsync(latitude, longitude, ct) is KnownPlace saved)
-            return new ResolvedAddress(LookupStatus.Found, saved.Address, saved.Source, saved.Approximate, FromSaved: true);
+            return new ResolvedAddress(LookupStatus.Found, saved.Address, saved.Source, saved.Approximate, FromSaved: true)
+            {
+                Trail = "Saved address within " + options.CurrentValue.SameWithinMetres + " m (found by " + saved.Source + " on "
+                    + saved.FoundAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ")",
+                Ms = (int)total.ElapsedMilliseconds,
+            };
 
         var failed = false;
         var anyOn = false;
+        var steps = new List<string>();
         foreach (var lookup in Lookups)
         {
             if (!lookup.IsOn)
+            {
+                steps.Add(lookup.Source + ": off");
                 continue;
+            }
             anyOn = true;
+            var watch = Stopwatch.StartNew();
             var answer = await lookup.FindAsync(latitude, longitude, ct);
+            var what = answer.Status switch
+            {
+                LookupStatus.Found => answer.Approximate ? "found (approximate)" : "found",
+                LookupStatus.NothingHere => "no address there",
+                _ => "failed (" + (answer.Error ?? "no answer") + ")",
+            };
+            steps.Add(lookup.Source + ": " + what + " " + watch.ElapsedMilliseconds + " ms");
             if (answer.Status == LookupStatus.Found)
             {
                 db.KnownPlaces.Add(new KnownPlace
@@ -44,14 +86,28 @@ public class AddressResolver(AppDbContext db, IEnumerable<IAddressLookup> lookup
                     FoundAt = DateTime.UtcNow,
                 });
                 await db.SaveChangesAsync(ct);
-                return new ResolvedAddress(LookupStatus.Found, answer.Address, lookup.Source, answer.Approximate);
+                return new ResolvedAddress(LookupStatus.Found, answer.Address, lookup.Source, answer.Approximate)
+                {
+                    Trail = Join(steps),
+                    Ms = (int)total.ElapsedMilliseconds,
+                };
             }
             if (answer.Status == LookupStatus.Failed)
                 failed = true;
         }
         if (!anyOn)
-            return new ResolvedAddress(LookupStatus.Off);
-        return new ResolvedAddress(failed ? LookupStatus.Failed : LookupStatus.NothingHere);
+            return new ResolvedAddress(LookupStatus.Off) { Trail = Join(steps) };
+        return new ResolvedAddress(failed ? LookupStatus.Failed : LookupStatus.NothingHere)
+        {
+            Trail = Join(steps),
+            Ms = (int)total.ElapsedMilliseconds,
+        };
+    }
+
+    private static string Join(List<string> steps)
+    {
+        var text = string.Join("; ", steps);
+        return text.Length <= 600 ? text : text[..600];
     }
 
     /// <summary>The closest saved address within <see cref="AddressOptions.SameWithinMetres"/> that is not too old.</summary>
@@ -108,14 +164,49 @@ public class AddressFiller(AppDbContext db, AddressResolver resolver)
 
     public bool AnyOn => resolver.AnyOn;
 
-    private sealed record Point(int Id, decimal Latitude, decimal Longitude, int Tries, DateTime? At);
+    private sealed record Point(int Id, int RefId, int CompanyId, decimal Latitude, decimal Longitude, int Tries, DateTime? At);
 
     /// <summary>Fills up to <paramref name="max"/> rows of each kind. Returns how many were looked at.</summary>
     public async Task<int> FillAsync(int max, CancellationToken ct = default)
     {
         if (!resolver.AnyOn)
             return 0;
-        return await CaptureImagesAsync(max, ct) + await NotesAsync(max, ct) + await AnswersAsync(max, ct);
+        var done = await CaptureImagesAsync(max, ct) + await NotesAsync(max, ct) + await AnswersAsync(max, ct);
+        if (done > 0)
+            await TrimLogAsync(ct);
+        return done;
+    }
+
+    /// <summary>Part 9g fix 1: one row in the SysAdmin lookup log (nothing is logged while no service is set up).</summary>
+    private async Task LogAsync(AddressKind kind, Point p, ResolvedAddress r, CancellationToken ct)
+    {
+        if (r.Outcome is not AddressOutcome outcome)
+            return;
+        db.AddressLogs.Add(new AddressLog
+        {
+            At = DateTime.UtcNow,
+            Kind = kind,
+            RowId = p.RefId,
+            CompanyId = p.CompanyId,
+            Latitude = p.Latitude,
+            Longitude = p.Longitude,
+            Outcome = outcome,
+            Address = r.Address,
+            Trail = r.Trail,
+            Ms = r.Ms,
+            Attempt = p.Tries + 1,
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>The log keeps the newest 1 000 lookups (the page shows 100).</summary>
+    public const int KeepLog = 1000;
+
+    private async Task TrimLogAsync(CancellationToken ct)
+    {
+        var newest = await db.AddressLogs.MaxAsync(l => (int?)l.Id, ct);
+        if (newest is int top && top > KeepLog)
+            await db.AddressLogs.Where(l => l.Id <= top - KeepLog).ExecuteDeleteAsync(ct);
     }
 
     private static DateTime NextTry(int tries) => DateTime.UtcNow + RetryWaits[Math.Clamp(tries - 1, 0, RetryWaits.Length - 1)];
@@ -128,7 +219,7 @@ public class AddressFiller(AppDbContext db, AddressResolver resolver)
                 && (i.AddressAt == null || i.AddressAt <= now))
             .OrderByDescending(i => i.Id)
             .Take(max)
-            .Select(i => new Point(i.Id, i.Latitude!.Value, i.Longitude!.Value, i.AddressTries, i.AddressAt))
+            .Select(i => new Point(i.Id, i.CaptureId, i.CompanyId, i.Latitude!.Value, i.Longitude!.Value, i.AddressTries, i.AddressAt))
             .ToListAsync(ct);
         var done = 0;
         foreach (var p in points)
@@ -141,6 +232,7 @@ public class AddressFiller(AppDbContext db, AddressResolver resolver)
                 continue;
             done++;
             var r = await resolver.ResolveAsync(p.Latitude, p.Longitude, ct);
+            await LogAsync(AddressKind.SlipPhoto, p, r, ct);
             DateTime? at = (r.Status is LookupStatus.Found or LookupStatus.NothingHere) ? DateTime.UtcNow : NextTry(p.Tries + 1);
             if (r.Status is LookupStatus.Found or LookupStatus.NothingHere)
                 await db.CaptureImages.IgnoreQueryFilters().Where(i => i.Id == p.Id)
@@ -164,7 +256,7 @@ public class AddressFiller(AppDbContext db, AddressResolver resolver)
                 && (n.AddressAt == null || n.AddressAt <= now))
             .OrderByDescending(n => n.Id)
             .Take(max)
-            .Select(n => new Point(n.Id, n.Latitude!.Value, n.Longitude!.Value, n.AddressTries, n.AddressAt))
+            .Select(n => new Point(n.Id, n.Id, n.CompanyId, n.Latitude!.Value, n.Longitude!.Value, n.AddressTries, n.AddressAt))
             .ToListAsync(ct);
         var done = 0;
         foreach (var p in points)
@@ -177,6 +269,7 @@ public class AddressFiller(AppDbContext db, AddressResolver resolver)
                 continue;
             done++;
             var r = await resolver.ResolveAsync(p.Latitude, p.Longitude, ct);
+            await LogAsync(AddressKind.Note, p, r, ct);
             DateTime? at = (r.Status is LookupStatus.Found or LookupStatus.NothingHere) ? DateTime.UtcNow : NextTry(p.Tries + 1);
             if (r.Status is LookupStatus.Found or LookupStatus.NothingHere)
                 await db.Notes.IgnoreQueryFilters().Where(n => n.Id == p.Id)
@@ -200,7 +293,7 @@ public class AddressFiller(AppDbContext db, AddressResolver resolver)
                 && (a.AddressAt == null || a.AddressAt <= now))
             .OrderByDescending(a => a.Id)
             .Take(max)
-            .Select(a => new Point(a.Id, a.Latitude!.Value, a.Longitude!.Value, a.AddressTries, a.AddressAt))
+            .Select(a => new Point(a.Id, a.NoteId, a.CompanyId, a.Latitude!.Value, a.Longitude!.Value, a.AddressTries, a.AddressAt))
             .ToListAsync(ct);
         var done = 0;
         foreach (var p in points)
@@ -213,6 +306,7 @@ public class AddressFiller(AppDbContext db, AddressResolver resolver)
                 continue;
             done++;
             var r = await resolver.ResolveAsync(p.Latitude, p.Longitude, ct);
+            await LogAsync(AddressKind.NoteStep, p, r, ct);
             DateTime? at = (r.Status is LookupStatus.Found or LookupStatus.NothingHere) ? DateTime.UtcNow : NextTry(p.Tries + 1);
             if (r.Status is LookupStatus.Found or LookupStatus.NothingHere)
                 await db.NoteAnswers.IgnoreQueryFilters().Where(a => a.Id == p.Id)
@@ -257,7 +351,7 @@ public class AddressFiller(AppDbContext db, AddressResolver resolver)
 /// Part 9g: fills addresses in the background, never in the way of a slip or a note. Looks every 15 s
 /// (Address:Worker:EverySeconds); after a look that found work it carries on at once. Sleeps while no service is set up.
 /// </summary>
-public sealed class AddressWorker(IServiceScopeFactory scopes, IConfiguration config, ILogger<AddressWorker> log) : BackgroundService
+public sealed class AddressWorker(IServiceScopeFactory scopes, AddressQueue queue, IConfiguration config, ILogger<AddressWorker> log) : BackgroundService
 {
     public const int Batch = 10;
 
@@ -265,12 +359,13 @@ public sealed class AddressWorker(IServiceScopeFactory scopes, IConfiguration co
     {
         if (!config.GetValue("Address:Worker:Enabled", true))
             return;
-        var every = TimeSpan.FromSeconds(Math.Max(1, config.GetValue("Address:Worker:EverySeconds", 15)));
+        var every = TimeSpan.FromSeconds(Math.Max(1, config.GetValue("Address:Worker:EverySeconds", 120)));
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, config.GetValue("Address:Worker:StartDelaySeconds", 30))), stop);
             while (!stop.IsCancellationRequested)
             {
+                var signal = queue.Signal;
                 var wait = every;
                 try
                 {
@@ -286,7 +381,7 @@ public sealed class AddressWorker(IServiceScopeFactory scopes, IConfiguration co
                     log.LogWarning(ex, "Address filler failed; trying again in a minute");
                     wait = TimeSpan.FromMinutes(1);
                 }
-                await Task.Delay(wait, stop);
+                await AiQueue.WaitAsync(signal, wait, stop);
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)

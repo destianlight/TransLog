@@ -1,0 +1,48 @@
+@page
+@model TransLog.Web.Areas.SysAdmin.Pages.AddressLogModel
+@{
+    ViewData["Title"] = "Last 100 address lookups";
+}
+
+<section class="tl-section">
+    <div class="container" style="max-width: 720px">
+        <p class="mb-2"><a asp-page="/Addresses">&larr; Addresses</a></p>
+        <h1 class="tl-h2 mb-1">Last 100 lookups</h1>
+        <p class="text-body-secondary small mb-3">Newest first. Times are South African time. Companies and drivers never see this page; the newest 1 000 lookups are kept.</p>
+
+        @if (Model.Lines.Count == 0)
+        {
+            <div class="tl-card text-body-secondary" data-log-empty>No lookups yet. They appear here when a slip or note with a location arrives and a service is set up.</div>
+        }
+        else
+        {
+            <div class="tl-card mb-3" data-log-counts>
+                <div class="fw-semibold mb-2">How these @Model.Lines.Count ended</div>
+                <div class="d-flex flex-wrap gap-2">
+                    @foreach (var (outcome, count) in Model.Counts)
+                    {
+                        <span class="badge @AddressLogModel.OutcomeBadge(outcome)" data-count="@outcome">@(AddressLogModel.OutcomeText(outcome) + " · " + count)</span>
+                    }
+                </div>
+            </div>
+
+            @foreach (var l in Model.Lines)
+            {
+                <div class="tl-card p-2 mb-2 small" data-log-line data-outcome="@l.Outcome">
+                    <div class="d-flex flex-wrap justify-content-between gap-1">
+                        <span><span class="badge @AddressLogModel.OutcomeBadge(l.Outcome)">@AddressLogModel.OutcomeText(l.Outcome)</span>
+                            <span class="text-body-secondary">@(l.Ms + " ms" + (l.Attempt > 1 ? " · try " + l.Attempt : ""))</span></span>
+                        <span class="text-body-secondary">@AppCulture.ToSast(l.At).ToString("yyyy-MM-dd HH:mm:ss")</span>
+                    </div>
+                    <div class="mt-1">@(l.Kind + " #" + l.RowId + " · " + l.Company)</div>
+                    @if (l.Address.Length > 0)
+                    {
+                        <div class="text-break" data-log-address>@l.Address</div>
+                    }
+                    <div class="text-body-secondary text-break" data-log-trail>@l.Trail</div>
+                    <div class="text-body-secondary"><a href="@("https://www.google.com/maps?q=" + l.Latitude.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + l.Longitude.ToString(System.Globalization.CultureInfo.InvariantCulture))" target="_blank" rel="noopener">@AddressLogModel.Point(l.Latitude, l.Longitude)</a></div>
+                </div>
+            }
+        }
+    </div>
+</section>

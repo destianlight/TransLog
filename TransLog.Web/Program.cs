@@ -190,6 +190,7 @@ builder.Services.AddHttpClient(TransLog.Web.Places.AddressOptions.HttpName, (sp,
 builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.GeoAddressLookup>();
 builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.NominatimLookup>();
 builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.GeoapifyLookup>();
+builder.Services.AddSingleton<TransLog.Web.Places.AddressQueue>(); // Part 9g fix 1: slips and notes wake the address worker
 builder.Services.AddScoped<TransLog.Web.Places.AddressResolver>();
 builder.Services.AddScoped<TransLog.Web.Places.AddressFiller>();
 builder.Services.AddHostedService<TransLog.Web.Places.AddressWorker>();

@@ -14,7 +14,7 @@ namespace TransLog.Web.Areas.SysAdmin.Pages;
 /// Part 9g: the address services (which are set up, how many addresses are saved and waiting) and "Try a point".
 /// The keys are GitHub secrets (GEO_API_KEY, GEOAPIFY_KEY) written by Deploy; this page never shows them.
 /// </summary>
-public partial class AddressesModel(AppDbContext db, AddressResolver resolver, AddressFiller filler, IOptionsMonitor<AddressOptions> options) : PageModel
+public partial class AddressesModel(AppDbContext db, AddressResolver resolver, AddressFiller filler, AddressQueue queue, IOptionsMonitor<AddressOptions> options) : PageModel
 {
     public record ServiceView(string Name, bool IsOn, string Note);
 
@@ -78,6 +78,7 @@ public partial class AddressesModel(AppDbContext db, AddressResolver resolver, A
     public async Task<IActionResult> OnPostRetryAsync(CancellationToken ct)
     {
         var n = await filler.RetryAllAsync(ct);
+        queue.Wake();
         TempData["Message"] = n == 1 ? "1 location will be tried again." : n.ToString(CultureInfo.InvariantCulture) + " locations will be tried again.";
         return RedirectToPage();
     }

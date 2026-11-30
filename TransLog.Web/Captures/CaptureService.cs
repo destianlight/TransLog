@@ -131,7 +131,7 @@ public sealed record CaptureSaveResult(bool Ok, int? CaptureId = null, bool Dupl
 /// The same ClientKey twice returns the first capture, so retries from the phone are safe.
 /// </summary>
 public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureService> log, TransLog.Web.Ai.AiQueue aiQueue, CaptureLive live,
-    IConfiguration config, CaptureChecks checks, CaptureActions actions)
+    IConfiguration config, CaptureChecks checks, CaptureActions actions, TransLog.Web.Places.AddressQueue addressQueue)
 {
     /// <summary>A driver sends a photo from the camera page. The vehicle is the driver's linked vehicle at that moment (or none).</summary>
     public async Task<CaptureSaveResult> SaveForDriverAsync(int userId, CaptureUpload upload)
@@ -283,6 +283,7 @@ public class CaptureService(AppDbContext db, IFileStore files, ILogger<CaptureSe
             _ = Task.Delay(delay + TimeSpan.FromSeconds(1)).ContinueWith(_ => aiQueue.Wake(), TaskScheduler.Default);
         else
             aiQueue.Wake(); // Part 5a2b2: start reading at once
+        addressQueue.Wake(); // Part 9g fix 1: its address is looked up at once
         // Part 5b: open lists show "1 new slip".
         var driverUserId = driverId is int d
             ? await db.Drivers.IgnoreQueryFilters().Where(x => x.Id == d && x.CompanyId == companyId).Select(x => x.UserId).FirstOrDefaultAsync()

@@ -34,6 +34,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
     /// <summary>Part 9g: addresses found for points (shared, no tenant filter).</summary>
     public DbSet<KnownPlace> KnownPlaces => Set<KnownPlace>();
 
+    /// <summary>Part 9g fix 1: what happened on each address lookup (SysAdmin only).</summary>
+    public DbSet<AddressLog> AddressLogs => Set<AddressLog>();
+
     public DbSet<CaptureEdit> CaptureEdits => Set<CaptureEdit>();
 
     public DbSet<CaptureFlag> CaptureFlags => Set<CaptureFlag>();
@@ -203,6 +206,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
             e.Property(p => p.Latitude).HasPrecision(9, 6);
             e.Property(p => p.Longitude).HasPrecision(9, 6);
             e.HasIndex(p => new { p.Latitude, p.Longitude });
+        });
+
+        // Part 9g fix 1: the lookup log (newest first on the SysAdmin page).
+        b.Entity<AddressLog>(e =>
+        {
+            e.Property(l => l.Latitude).HasPrecision(9, 6);
+            e.Property(l => l.Longitude).HasPrecision(9, 6);
+            e.HasIndex(l => l.At);
         });
 
         // Part 5b2: changed values, one row per field per save.
