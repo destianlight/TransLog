@@ -29,7 +29,7 @@ public sealed class AddressOptions
     public string GeoapifyKey { get; set; } = "";
 
     /// <summary>Each call gives up after this many seconds and the next service is asked. The same for every service.</summary>
-    public int TimeoutSeconds { get; set; } = 5;
+    public int TimeoutSeconds { get; set; } = 6;
 
     /// <summary>After a service fails it is skipped for this many lookups (kept in memory only, lost on restart), then tried again.</summary>
     public int SkipAfterFailure { get; set; } = 5;
