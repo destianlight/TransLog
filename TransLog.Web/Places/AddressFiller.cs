@@ -36,7 +36,7 @@ public sealed record ResolvedAddress(LookupStatus Status, string Address = "", A
 /// Part 9g: finds the address of a point. First a saved address within 50 m and under 6 months old (no call);
 /// else TransLog Geo, then Nominatim, then Geoapify; the first address found is saved for the next point nearby.
 /// </summary>
-public class AddressResolver(AppDbContext db, IEnumerable<IAddressLookup> lookups, IOptionsMonitor<AddressOptions> options)
+public class AddressResolver(AppDbContext db, IEnumerable<IAddressLookup> lookups, IOptionsMonitor<AddressOptions> options, AddressSkipper skipper)
 {
     public IReadOnlyList<IAddressLookup> Lookups { get; } = lookups.ToList();
 
@@ -65,6 +65,13 @@ public class AddressResolver(AppDbContext db, IEnumerable<IAddressLookup> lookup
                 continue;
             }
             anyOn = true;
+            if (skipper.ShouldSkip(lookup.Source))
+            {
+                // failed a moment ago: not asked now. Counts as a failure so a "no address" from a later service is not final.
+                steps.Add(lookup.Source + ": skipped (failed recently)");
+                failed = true;
+                continue;
+            }
             var watch = Stopwatch.StartNew();
             var answer = await lookup.FindAsync(latitude, longitude, ct);
             var what = answer.Status switch
@@ -74,6 +81,10 @@ public class AddressResolver(AppDbContext db, IEnumerable<IAddressLookup> lookup
                 _ => "failed (" + (answer.Error ?? "no answer") + ")",
             };
             steps.Add(lookup.Source + ": " + what + " " + watch.ElapsedMilliseconds + " ms");
+            if (answer.Status == LookupStatus.Failed)
+                skipper.Failed(lookup.Source, options.CurrentValue.SkipAfterFailure);
+            else
+                skipper.Worked(lookup.Source);
             if (answer.Status == LookupStatus.Found)
             {
                 db.KnownPlaces.Add(new KnownPlace

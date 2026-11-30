@@ -28,8 +28,11 @@ public sealed class AddressOptions
     /// <summary>Empty = Geoapify is skipped.</summary>
     public string GeoapifyKey { get; set; } = "";
 
-    /// <summary>Each call gives up after this many seconds and the next service is asked.</summary>
+    /// <summary>Each call gives up after this many seconds and the next service is asked. The same for every service.</summary>
     public int TimeoutSeconds { get; set; } = 5;
+
+    /// <summary>After a service fails it is skipped for this many lookups (kept in memory only, lost on restart), then tried again.</summary>
+    public int SkipAfterFailure { get; set; } = 5;
 
     /// <summary>A saved address this close to the new point is used without asking a service.</summary>
     public int SameWithinMetres { get; set; } = 50;
@@ -105,20 +108,22 @@ public static class AddressText
     internal static string? Text(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    /// <summary>Runs one call with the timeout of the named HttpClient; turns every problem into a Failed answer.</summary>
+    /// <summary>Runs one call with the timeout of Address:TimeoutSeconds; turns every problem into a Failed answer.</summary>
     internal static async Task<AddressAnswer> CallAsync(IHttpClientFactory http, HttpRequestMessage request, int timeoutSeconds,
         Func<HttpStatusCode, JsonElement, AddressAnswer> read, CancellationToken ct)
     {
         try
         {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 30)));
             using var client = http.CreateClient(AddressOptions.HttpName);
-            using var response = await client.SendAsync(request, ct);
+            using var response = await client.SendAsync(request, cts.Token);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 return AddressAnswer.Fail("key refused (HTTP " + (int)response.StatusCode + ")");
             if (!response.IsSuccessStatusCode)
                 return AddressAnswer.Fail("HTTP " + (int)response.StatusCode);
-            await using var body = await response.Content.ReadAsStreamAsync(ct);
-            using var json = await JsonDocument.ParseAsync(body, cancellationToken: ct);
+            await using var body = await response.Content.ReadAsStreamAsync(cts.Token);
+            using var json = await JsonDocument.ParseAsync(body, cancellationToken: cts.Token);
             return read(response.StatusCode, json.RootElement);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

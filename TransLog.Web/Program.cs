@@ -181,16 +181,16 @@ builder.Services.AddScoped<TransLog.Web.Ai.ExchangeRates>();
 builder.Services.AddScoped<TransLog.Web.Ai.PriceCheck>();
 // Part 9g: addresses for slip photos, notes and location steps. Order asked: saved within 50 m, Geo, Nominatim, Geoapify.
 builder.Services.Configure<TransLog.Web.Places.AddressOptions>(builder.Configuration.GetSection(TransLog.Web.Places.AddressOptions.Section));
-builder.Services.AddHttpClient(TransLog.Web.Places.AddressOptions.HttpName, (sp, c) =>
+builder.Services.AddHttpClient(TransLog.Web.Places.AddressOptions.HttpName, c =>
 {
-    var seconds = sp.GetRequiredService<IConfiguration>().GetValue("Address:TimeoutSeconds", 3);
-    c.Timeout = TimeSpan.FromSeconds(Math.Clamp(seconds, 1, 30));
+    c.Timeout = Timeout.InfiniteTimeSpan; // the limit for each call is Address:TimeoutSeconds, applied in AddressText.CallAsync
     c.DefaultRequestHeaders.UserAgent.ParseAdd("TransLog/1.0 (+https://trans-log.duckdns.org)");
 });
 builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.GeoAddressLookup>();
 builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.NominatimLookup>();
 builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.GeoapifyLookup>();
 builder.Services.AddSingleton<TransLog.Web.Places.AddressQueue>(); // Part 9g fix 1: slips and notes wake the address worker
+builder.Services.AddSingleton<TransLog.Web.Places.AddressSkipper>();
 builder.Services.AddScoped<TransLog.Web.Places.AddressResolver>();
 builder.Services.AddScoped<TransLog.Web.Places.AddressFiller>();
 builder.Services.AddHostedService<TransLog.Web.Places.AddressWorker>();

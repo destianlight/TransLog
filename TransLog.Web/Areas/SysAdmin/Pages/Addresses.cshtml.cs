@@ -14,7 +14,7 @@ namespace TransLog.Web.Areas.SysAdmin.Pages;
 /// Part 9g: the address services (which are set up, how many addresses are saved and waiting) and "Try a point".
 /// The keys are GitHub secrets (GEO_API_KEY, GEOAPIFY_KEY) written by Deploy; this page never shows them.
 /// </summary>
-public partial class AddressesModel(AppDbContext db, AddressResolver resolver, AddressFiller filler, AddressQueue queue, IOptionsMonitor<AddressOptions> options) : PageModel
+public partial class AddressesModel(AppDbContext db, AddressResolver resolver, AddressFiller filler, AddressQueue queue, IOptionsMonitor<AddressOptions> options, AddressSkipper skipper) : PageModel
 {
     public record ServiceView(string Name, bool IsOn, string Note);
 
@@ -61,6 +61,9 @@ public partial class AddressesModel(AppDbContext db, AddressResolver resolver, A
             var watch = Stopwatch.StartNew();
             var answer = await lookup.FindAsync(lat, lon, ct);
             watch.Stop();
+            // Try a point always asks every service (it never skips); a good answer also ends that service's skipping.
+            if (answer.Status is LookupStatus.Found or LookupStatus.NothingHere)
+                skipper.Worked(lookup.Source);
             var result = answer.Status switch
             {
                 LookupStatus.Found => answer.Approximate ? "Found (approximate: no road within 100 m)" : "Found",
