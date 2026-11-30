@@ -3,7 +3,8 @@
 @using TransLog.Web.Notes
 @* Part 9a: a note as shown on its page, for the driver (his own notes) and the office. Part 9b: the AI check under each
    photo (badge and reason; "Looks like …" for a free photo the AI matched to a step). Part 9b2: the driver's question
-   "This looks like <step>. Is it?" and "Take it again?" (page-note-answer.js), and both sides see his answer and retake. *@
+   "This looks like <step>. Is it?" and "Take it again?" (page-note-answer.js), and both sides see his answer and retake.
+   Part 9c: voice notes, played in the browser (the file address allows playing from any point). *@
 @{
     var n = Model.Note;
     var inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -49,6 +50,22 @@
         <dd class="col-8 mb-1" data-note-seen>@(n.ViewedAt is DateTime seen ? (Model.ForDriver ? "Seen by the office on " : "") + AppCulture.ToSast(seen).ToString("yyyy-MM-dd HH:mm") + (Model.ForDriver || Model.ViewedBy is null ? "" : " by " + Model.ViewedBy) : "Not yet")</dd>
     </dl>
 </div>
+
+@if (Model.Voices.Count > 0)
+{
+    <div class="tl-card p-3 mb-3" data-note-voices="@Model.Voices.Count">
+        <div class="fw-semibold mb-2">@Icons.Svg("mic-fill") Voice notes</div>
+        <div class="d-flex flex-column gap-3">
+            @foreach (var v in Model.Voices)
+            {
+                <div data-note-voice="@v.Id">
+                    <div class="small text-body-secondary mb-1">@("Voice note " + v.Number + (v.Seconds is int secs ? " · " + NoteRules.Duration(secs) : ""))</div>
+                    <audio controls preload="metadata" class="w-100" src="@("/files/note/" + v.Id)"></audio>
+                </div>
+            }
+        </div>
+    </div>
+}
 
 @if (Model.Photos.Count > 0)
 {

@@ -18,6 +18,11 @@ public sealed record NoteFormView(
     int? CaptureId,
     string? CaptureText)
 {
+    /// <summary>Part 9c: voice notes per note and their longest length (the phone stops recording there).</summary>
+    public int MaxVoices => NoteRules.MaxVoices;
+
+    public int MaxVoiceSeconds => NoteRules.MaxVoiceSeconds;
+
     public bool IsDriver => Mode == "driver";
 }
 
@@ -40,7 +45,8 @@ public sealed record NoteDetail(
     string? ViewedBy,
     string? RemovedBy,
     List<NotePhotoView> Photos,
-    bool ForDriver);
+    bool ForDriver,
+    List<NoteVoiceView> Voices);
 
 /// <summary>Part 9b: the answer of Test a photo on Note categories (nothing stored, no cost shown).</summary>
 public sealed record NoteTestView(string? Error, NoteCheckResult? Result, string? Reason, string? LooksLike, int TestsLeft);

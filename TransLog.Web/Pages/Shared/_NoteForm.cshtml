@@ -1,11 +1,12 @@
 @model TransLog.Web.Notes.NoteFormView
 @using TransLog.Web.Notes
 @* Part 9a: the note form for drivers and the office. Everything is optional: nothing here blocks sending, except an
-   empty note. page-note-form.js shrinks the photos, keeps a draft on the device and sends (driver: via the phone's
-   waiting list, page-note-queue.js; office: at once). *@
+   empty note. page-note-form.js shrinks the photos, records voice notes (Part 9c: up to 3, 2 minutes each, tap to
+   start and tap to stop), keeps a draft on the device and sends (driver: via the phone's waiting list,
+   page-note-queue.js; office: at once). *@
 @Html.AntiForgeryToken()
 <div id="noteForm" class="d-flex flex-column gap-3" data-mode="@Model.Mode" data-send-url="@Model.SendUrl" data-done-url="@Model.DoneUrl"
-     data-sprite="@Icons.Sprite" data-max-photos="@NoteRules.MaxPhotos">
+     data-sprite="@Icons.Sprite" data-max-photos="@NoteRules.MaxPhotos" data-max-voices="@Model.MaxVoices" data-max-seconds="@Model.MaxVoiceSeconds">
     <div id="noteDraft" class="alert alert-info py-2 small mb-0" hidden>
         We kept the note you started. <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="noteFresh">Start a new one</button>
     </div>
@@ -36,6 +37,16 @@
             <button type="button" class="btn btn-outline-secondary" data-pick="extra">@Icons.Svg("images") From gallery</button>
         </div>
         <div class="small text-body-secondary mt-2" id="noteCount"></div>
+    </div>
+
+    <div class="tl-card p-3" id="noteVoiceCard">
+        <div class="fw-semibold mb-2">Voice notes</div>
+        <div id="noteVoices" class="d-flex flex-column gap-2 mb-2"></div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <button type="button" class="btn btn-outline-secondary" id="noteRecord" data-record>@Icons.Svg("mic-fill") Record a voice note</button>
+            <span class="fw-semibold text-danger" id="noteRecTime" hidden></span>
+        </div>
+        <div class="small text-body-secondary mt-2" id="noteVoiceHint">@("Tap to start, tap Stop when done. Up to " + Model.MaxVoices + ", each up to " + (Model.MaxVoiceSeconds / 60) + " minutes.")</div>
     </div>
 
     <div class="tl-card p-3">

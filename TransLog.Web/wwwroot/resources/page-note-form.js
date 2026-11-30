@@ -3,6 +3,9 @@
 // side 1600 px, JPEG 0.8, plus a 320 px preview). The note being written is kept as a draft on the device, so it
 // survives the phone closing the browser while its camera is open. Drivers: the note goes into the phone's waiting
 // list (page-note-queue.js) and My notes opens. Office: it is sent at once and the note opens.
+// Part 9c: voice notes (up to 3, 2 minutes each): tap Record, tap Stop (it stops by itself at 2:00), listen, remove.
+// Recorded with the browser's MediaRecorder (Opus in WebM on Android, AAC in MP4 on an iPhone) at 32 kbit/s, so 2
+// minutes is about 0.5 MB. A phone that cannot record just says so; the note is sent without a voice note.
 (function () {
     'use strict';
 
@@ -18,12 +21,16 @@
     var vehicle = $('noteVehicle'), driverBox = $('noteDriver'), capture = $('noteCapture'), where = $('noteWhere');
     var camera = $('noteCamera'), gallery = $('noteGallery'), sendBtn = $('noteSend'), error = $('noteError');
     var count = $('noteCount'), draftBox = $('noteDraft');
+    var maxVoices = parseInt(form.getAttribute('data-max-voices'), 10) || 3, maxSecs = parseInt(form.getAttribute('data-max-seconds'), 10) || 120;
+    var recBtn = $('noteRecord'), recTime = $('noteRecTime'), voicesBox = $('noteVoices'), voiceHint = $('noteVoiceHint');
+    var hintText = voiceHint ? voiceHint.textContent : '';
     var plans = [];
     try { plans = JSON.parse($('notePlans').textContent || '[]'); } catch (e) { plans = []; }
 
     // photos: [{ id, stepId (or null), photo (Blob), thumb (Blob), url }]
-    var state = { key: TLNotes.newKey(), createdAt: Date.now(), photos: [] };
-    var target = null, loc = null, sending = false, nextId = 1;
+    // voices: [{ id, audio (Blob), type, secs, url }]
+    var state = { key: TLNotes.newKey(), createdAt: Date.now(), photos: [], voices: [] };
+    var target = null, loc = null, sending = false, nextId = 1, rec = null;
 
     function icon(name) { return '<svg class="bi" aria-hidden="true"><use href="' + sprite + '#' + name + '"></use></svg>'; }
     function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
@@ -141,6 +148,123 @@
     if (vehicle) vehicle.addEventListener('change', save);
     if (driverBox) driverBox.addEventListener('change', save);
 
+    // ---------- Voice notes (Part 9c) ----------
+    function clock(secs) { var m = Math.floor(secs / 60), r = secs % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
+    function voiceUrl(v) { if (!v.url) v.url = URL.createObjectURL(v.audio); return v.url; }
+    function voiceMessage(message) {
+        if (!voiceHint) return;
+        voiceHint.textContent = message || hintText;
+        voiceHint.classList.toggle('text-danger', !!message);
+        voiceHint.classList.toggle('text-body-secondary', !message);
+    }
+    function renderVoices() {
+        var html = '';
+        state.voices.forEach(function (v, i) {
+            html += '<div class="border rounded-3 p-2" data-voice="' + v.id + '">' +
+                '<div class="d-flex align-items-center gap-2 mb-1"><span class="small fw-semibold me-auto">' + icon('mic-fill') + ' ' +
+                esc('Voice note ' + (i + 1) + ' · ' + clock(v.secs)) + '</span>' +
+                '<button type="button" class="btn btn-sm btn-outline-danger" data-drop-voice="' + v.id + '" aria-label="Remove voice note">' + icon('trash') + '</button></div>' +
+                '<audio controls preload="metadata" class="w-100" src="' + voiceUrl(v) + '"></audio></div>';
+        });
+        voicesBox.innerHTML = html;
+        if (!rec) {
+            recBtn.disabled = state.voices.length >= maxVoices || sending;
+            recBtn.innerHTML = icon('mic-fill') + (state.voices.length >= maxVoices ? ' ' + maxVoices + ' voice notes (the most)' : ' Record a voice note');
+        }
+    }
+    function mimeType() {
+        var types = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm'];
+        if (!MediaRecorder.isTypeSupported) return '';
+        for (var i = 0; i < types.length; i++) if (MediaRecorder.isTypeSupported(types[i])) return types[i];
+        return '';
+    }
+    function stopStream(stream) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { } }
+    function showTime() {
+        if (!rec) return;
+        var secs = Math.min(maxSecs, Math.floor((Date.now() - rec.start) / 1000));
+        recTime.textContent = '● ' + clock(secs) + ' / ' + clock(maxSecs);
+        if (Date.now() - rec.start >= maxSecs * 1000) stopRecording();
+    }
+    function startRecording() {
+        voiceMessage('');
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+            voiceMessage('This browser cannot record a voice note. Write the note instead.');
+            return;
+        }
+        if (state.voices.length >= maxVoices) return;
+        recBtn.disabled = true;
+        navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
+            var type = mimeType(), recorder = null;
+            try {
+                recorder = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 });
+            } catch (e) {
+                try { recorder = new MediaRecorder(stream); } catch (e2) { recorder = null; }
+            }
+            if (!recorder) {
+                stopStream(stream);
+                recBtn.disabled = false;
+                voiceMessage('This phone cannot record here. Write the note instead.');
+                return;
+            }
+            var cur = { recorder: recorder, stream: stream, chunks: [], start: Date.now(), timer: null };
+            rec = cur;
+            recorder.ondataavailable = function (e) { if (e.data && e.data.size) cur.chunks.push(e.data); };
+            recorder.onstop = function () { finishRecording(cur); };
+            recorder.start(1000);
+            cur.timer = setInterval(showTime, 250);
+            recBtn.disabled = false;
+            recBtn.classList.remove('btn-outline-secondary');
+            recBtn.classList.add('btn-danger');
+            recBtn.innerHTML = icon('stop-fill') + ' Stop';
+            recTime.hidden = false;
+            sendBtn.disabled = true;
+            showTime();
+        }, function (err) {
+            recBtn.disabled = false;
+            voiceMessage(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
+                ? 'The microphone is not allowed. Allow it for this site in the browser settings, then try again.'
+                : 'The microphone cannot be used now. Try again, or write the note instead.');
+        });
+    }
+    function stopRecording() {
+        if (!rec || rec.stopping) return;
+        rec.stopping = true;
+        clearInterval(rec.timer);
+        try { rec.recorder.stop(); } catch (e) { finishRecording(rec); }
+    }
+    function finishRecording(cur) {
+        if (cur.done) return;
+        cur.done = true;
+        clearInterval(cur.timer);
+        stopStream(cur.stream);
+        var secs = Math.max(1, Math.min(maxSecs, Math.round((Date.now() - cur.start) / 1000)));
+        var type = cur.recorder.mimeType || (cur.chunks[0] && cur.chunks[0].type) || 'audio/webm';
+        var audio = new Blob(cur.chunks, { type: type });
+        rec = null;
+        recBtn.classList.remove('btn-danger');
+        recBtn.classList.add('btn-outline-secondary');
+        recTime.hidden = true;
+        sendBtn.disabled = sending;
+        if (audio.size > 0 && state.voices.length < maxVoices) state.voices.push({ id: nextId++, audio: audio, type: type, secs: secs });
+        else if (audio.size === 0) voiceMessage('Nothing was recorded. Try again.');
+        renderVoices();
+        save();
+    }
+    recBtn.addEventListener('click', function () {
+        if (sending) return;
+        if (rec) stopRecording(); else startRecording();
+    });
+    // The phone locks or the driver opens another app: keep what was said so far.
+    document.addEventListener('visibilitychange', function () { if (document.hidden) stopRecording(); });
+    voicesBox.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-drop-voice]');
+        if (!b || sending) return;
+        var id = parseInt(b.getAttribute('data-drop-voice'), 10);
+        state.voices = state.voices.filter(function (v) { if (v.id === id && v.url) URL.revokeObjectURL(v.url); return v.id !== id; });
+        renderVoices();
+        save();
+    });
+
     // ---------- Draft ----------
     var saveTimer = null;
     function snapshot() {
@@ -152,7 +276,8 @@
             vehicleId: vehicle && vehicle.value ? parseInt(vehicle.value, 10) : null,
             driverId: driverBox && driverBox.value ? parseInt(driverBox.value, 10) : null,
             captureId: capture ? parseInt(capture.value, 10) : null,
-            photos: state.photos.map(function (p) { return { stepId: p.stepId, photo: p.photo, thumb: p.thumb }; })
+            photos: state.photos.map(function (p) { return { stepId: p.stepId, photo: p.photo, thumb: p.thumb }; }),
+            voices: state.voices.map(function (v) { return { audio: v.audio, type: v.type, secs: v.secs }; })
         };
     }
     function save() {
@@ -167,6 +292,8 @@
         if (vehicle && d.vehicleId != null) vehicle.value = String(d.vehicleId);
         if (driverBox && d.driverId != null) driverBox.value = String(d.driverId);
         state.photos = (d.photos || []).map(function (p) { return { id: nextId++, stepId: p.stepId, photo: p.photo, thumb: p.thumb }; });
+        state.voices = (d.voices || []).filter(function (v) { return v && v.audio; }).slice(0, maxVoices)
+            .map(function (v) { return { id: nextId++, audio: v.audio, type: v.type, secs: v.secs || 1 }; });
         draftBox.hidden = false;
     }
     $('noteFresh').addEventListener('click', function () {
@@ -193,15 +320,16 @@
     function showError(message) { error.textContent = message; error.hidden = !message; }
 
     sendBtn.addEventListener('click', function () {
-        if (sending) return;
+        if (sending || rec) return;
         var item = snapshot();
-        if (!item.text.trim() && item.photos.length === 0) { showError('Write something or add a photo.'); return; }
+        if (!item.text.trim() && item.photos.length === 0 && item.voices.length === 0) { showError('Write something or add a photo or a voice note.'); return; }
         showError('');
         item.text = item.text.trim();
         // Photos for steps first, in the plan's order; the server keeps that order too.
         if (loc && driver) { item.lat = loc.lat; item.lng = loc.lng; item.acc = loc.acc; item.locAt = loc.at; }
         sending = true;
         sendBtn.disabled = true;
+        recBtn.disabled = true;
 
         if (driver) {
             TLNotes.add(item)
@@ -218,13 +346,15 @@
                 sending = false;
                 sendBtn.disabled = false;
                 sendBtn.textContent = 'Send note';
+                renderVoices();
                 showError(e.message);
             });
     });
 
     // ---------- Start ----------
     TLNotes.loadDraft(mode).then(function (d) {
-        if (d && ((d.text && d.text.trim()) || (d.photos && d.photos.length) || d.categoryId)) restore(d);
+        if (d && ((d.text && d.text.trim()) || (d.photos && d.photos.length) || (d.voices && d.voices.length) || d.categoryId)) restore(d);
         render();
-    }, function () { render(); });
+        renderVoices();
+    }, function () { render(); renderVoices(); });
 })();

@@ -12,11 +12,15 @@ namespace TransLog.Web.Notes;
 /// <summary>One photo of a note as it arrives: the file, its preview and the plan step it was taken for (or none).</summary>
 public sealed record NotePhotoUpload(byte[] Photo, byte[]? Thumb, int? StepId);
 
+/// <summary>Part 9c: one voice note as it arrives: the recording and its length in seconds as the phone measured it.</summary>
+public sealed record NoteVoiceUpload(byte[] Audio, int? Seconds);
+
 /// <summary>
 /// Part 9a: one note as it arrives from the driver's phone (page-note-queue.js) or the office page, in one multipart post:
 /// fields <c>clientKey</c>, <c>createdAt</c> and <c>locAt</c> (milliseconds since 1970, UTC), <c>categoryId</c>, <c>text</c>,
 /// <c>vehicleId</c>, <c>driverId</c> (office), <c>captureId</c>, <c>lat</c>, <c>lng</c>, <c>acc</c>; files <c>photo_0</c> …
-/// with <c>thumb_0</c> … and fields <c>step_0</c> …. Numbers use "." (invariant culture).
+/// with <c>thumb_0</c> … and fields <c>step_0</c> …; Part 9c: files <c>voice_0</c> … <c>voice_2</c> with fields
+/// <c>voiceSecs_0</c> …. Numbers use "." (invariant culture).
 /// </summary>
 public sealed record NoteUpload
 {
@@ -44,6 +48,12 @@ public sealed record NoteUpload
 
     public List<NotePhotoUpload> Photos { get; init; } = new();
 
+    /// <summary>Part 9c.</summary>
+    public List<NoteVoiceUpload> Voices { get; init; } = new();
+
+    /// <summary>Part 9c: voice notes too big to keep (skipped; the note is kept).</summary>
+    public int SkippedVoices { get; init; }
+
     /// <summary>Reads the form. Returns an error only when the request itself is unusable (no key, a file far too big).</summary>
     public static async Task<(NoteUpload? Upload, string? Error)> ReadAsync(HttpRequest request)
     {
@@ -66,6 +76,23 @@ public sealed record NoteUpload
             if (thumbFile is { Length: > 0 } && thumbFile.Length <= NoteRules.MaxThumbBytes)
                 thumb = await ReadAllAsync(thumbFile);
             photos.Add(new NotePhotoUpload(await ReadAllAsync(file), thumb, Id(form["step_" + i.ToString(CultureInfo.InvariantCulture)])));
+        }
+
+        // Part 9c: voice notes. One that is too big is skipped, never the note.
+        var voices = new List<NoteVoiceUpload>();
+        var skippedVoices = 0;
+        for (var i = 0; i < NoteRules.MaxVoices; i++)
+        {
+            var index = i.ToString(CultureInfo.InvariantCulture);
+            var file = form.Files["voice_" + index];
+            if (file is null || file.Length == 0)
+                continue;
+            if (file.Length > NoteRules.MaxVoiceBytes)
+            {
+                skippedVoices++;
+                continue;
+            }
+            voices.Add(new NoteVoiceUpload(await ReadAllAsync(file), Int(form["voiceSecs_" + index])));
         }
 
         decimal? lat = Dec(form["lat"]), lng = Dec(form["lng"]);
@@ -91,6 +118,8 @@ public sealed record NoteUpload
             Accuracy = acc,
             LocationTimeUtc = lat is null ? null : Millis(form["locAt"]),
             Photos = photos,
+            Voices = voices,
+            SkippedVoices = skippedVoices,
         }, null);
     }
 
@@ -122,7 +151,10 @@ public sealed record NoteSaveResult(bool Ok, int? NoteId = null, bool Duplicate 
 
 /// <summary>A note in a list (office Notes, My notes, the notes box on a vehicle, driver or slip page).</summary>
 public sealed record NoteRow(int Id, DateTime CreatedAt, string? Category, string? Preview, string? Vehicle, string? Driver,
-    int? CaptureId, string By, bool Viewed, bool Removed, bool HasLocation, List<int> PhotoIds, int AiRemarks = 0);
+    int? CaptureId, string By, bool Viewed, bool Removed, bool HasLocation, List<int> PhotoIds, int AiRemarks = 0, int Voices = 0);
+
+/// <summary>Part 9c: a voice note on the note page ("Voice note 2 · 0:45").</summary>
+public sealed record NoteVoiceView(int Id, int Number, int? Seconds, string ContentType);
 
 /// <summary>A photo on the note page. Part 9b: the AI check (null = nothing checked) and, for a free photo, the step it looks like.</summary>
 /// <param name="AskStep">Part 9b2 (driver): "This looks like <AskStep>. Is it?".</param>
@@ -272,13 +304,37 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             });
         }
 
+        // Part 9c: voice notes (never checked by the AI). The file type comes from the recording itself.
+        skipped += upload.SkippedVoices;
+        foreach (var voice in upload.Voices.Take(NoteRules.MaxVoices))
+        {
+            if (NoteRules.VoiceFormat(voice.Audio) is not { } format)
+            {
+                skipped++;
+                continue;
+            }
+            var path = $"{folder}/{Guid.NewGuid():N}{format.Extension}";
+            await files.SaveAsync(path, voice.Audio);
+            written.Add(path);
+            note.Attachments.Add(new NoteAttachment
+            {
+                CompanyId = companyId,
+                Kind = NoteAttachmentKind.Voice,
+                FilePath = path,
+                ContentType = format.ContentType,
+                Bytes = voice.Audio.Length,
+                DurationSeconds = NoteRules.VoiceSeconds(voice.Seconds),
+                Sha256 = Convert.ToHexStringLower(SHA256.HashData(voice.Audio)),
+            });
+        }
+
         // Part 9b: drivers' photos wait for the AI check when there is something to check them against: a plan photo
         // whose step has an insight, or a free photo when some step has one. Office notes are not checked.
         if (byDriver && note.Attachments.Count > 0)
         {
             // Part 9b2: only the note's own plan (no plan, no AI).
             var freeSteps = NoteCheckRules.Candidates(category, usedSteps);
-            foreach (var a in note.Attachments)
+            foreach (var a in note.Attachments.Where(x => x.Kind == NoteAttachmentKind.Photo))
             {
                 var step = a.StepId is int sid ? category!.Steps.First(x => x.Id == sid) : null;
                 if (step is not null && !string.IsNullOrWhiteSpace(step.Insight))
@@ -464,13 +520,14 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             Removed = n.RemovedAt != null,
             HasLocation = n.Latitude != null,
             PhotoIds = n.Attachments.Where(a => a.Kind == NoteAttachmentKind.Photo).OrderBy(a => a.SortOrder).Select(a => a.Id).ToList(),
+            Voices = n.Attachments.Count(a => a.Kind == NoteAttachmentKind.Voice),
             // Part 9b2: as NoteCheckRules.CountsAsRemark (a No, or a Confirmed retake, settles it).
             Remarks = n.Attachments.Count(a => (a.AiResult == NoteCheckResult.NotConfirmed || a.AiResult == NoteCheckResult.Unsure)
                 && a.DriverAnswer != NoteDriverAnswer.No
                 && !n.Attachments.Any(r => r.RetakeOfId == a.Id && r.AiResult == NoteCheckResult.Confirmed)),
         }).ToListAsync();
         return raw.Select(r => new NoteRow(r.Id, r.CreatedAt, r.Category, NoteRules.Preview(r.Text), r.Vehicle, r.Driver, r.CaptureId,
-            NoteRules.By(r.Author, r.ByDriver), r.Viewed, r.Removed, r.HasLocation, r.PhotoIds, r.Remarks)).ToList();
+            NoteRules.By(r.Author, r.ByDriver), r.Viewed, r.Removed, r.HasLocation, r.PhotoIds, r.Remarks, r.Voices)).ToList();
     }
 
     /// <summary>Active vehicles for the note form (the chosen one stays in the list even when switched off).</summary>
@@ -520,9 +577,11 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
         var forDriver = user.IsInRole(Roles.Driver);
         var open = note.RemovedAt is null;
         var photos = all.OrderBy(a => a.SortOrder).Select(a => PhotoView(a, all, note, forDriver && open)).ToList();
+        var voices = note.Attachments.Where(a => a.Kind == NoteAttachmentKind.Voice).OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
+            .Select((a, i) => new NoteVoiceView(a.Id, i + 1, a.DurationSeconds, a.ContentType)).ToList();
         return new NoteDetail(note, note.Category?.Name, note.Vehicle?.RegistrationNo, note.Driver?.FullName,
             NoteRules.By(Name(note.CreatedByUserId), note.ByDriver), Name(note.ViewedByUserId), Name(note.RemovedByUserId),
-            photos, forDriver);
+            photos, forDriver, voices);
     }
 
     /// <summary>One photo as shown: the AI check, and (Part 9b2) the driver's question, answer and retake.</summary>

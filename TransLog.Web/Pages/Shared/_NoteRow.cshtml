@@ -1,6 +1,6 @@
 @model TransLog.Web.Notes.NoteRowView
 @* Part 9a: one note in a list (office Notes, My notes, the notes box). New (unviewed) notes are bold with a "New" badge
-   on office lists; a driver's list shows "Seen" instead. *@
+   on office lists; a driver's list shows "Seen" instead. Part 9c: a microphone with the number of voice notes. *@
 @{
     var r = Model.Row;
     var when = AppCulture.ToSast(r.CreatedAt).ToString("yyyy-MM-dd HH:mm");
@@ -23,7 +23,7 @@
     }
     else
     {
-        <span class="tl-note-thumb tl-note-empty rounded flex-shrink-0">@Icons.Svg("chat-square-text")</span>
+        <span class="tl-note-thumb tl-note-empty rounded flex-shrink-0">@Icons.Svg(r.Voices > 0 ? "mic-fill" : "chat-square-text")</span>
     }
     <span class="min-w-0 flex-grow-1">
         <span class="d-flex flex-wrap align-items-center gap-1">
@@ -58,6 +58,10 @@
             @if (about.Count > 0)
             {
                 <span>@((Model.ShowBy ? " · " : "") + string.Join(" · ", about))</span>
+            }
+            @if (r.Voices > 0)
+            {
+                <span data-voices="@r.Voices">@Icons.Svg("mic-fill") @(r.Voices > 1 ? r.Voices.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")</span>
             }
             @if (r.HasLocation)
             {

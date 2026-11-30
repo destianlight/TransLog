@@ -186,7 +186,7 @@ public class Note
 }
 
 /// <summary>
-/// Part 9a: a photo of a note (voice and video later). The file lives in the file store (notes/{company}/…), never in
+/// Part 9a: a photo of a note; Part 9c: also a voice note (video later). The file lives in the file store (notes/{company}/…), never in
 /// the database.
 /// </summary>
 public class NoteAttachment
@@ -216,7 +216,7 @@ public class NoteAttachment
 
     public int? Height { get; set; }
 
-    /// <summary>Voice and video (later).</summary>
+    /// <summary>Part 9c: a voice note's length in seconds, as the phone measured it (at most 120); video later.</summary>
     public int? DurationSeconds { get; set; }
 
     public int SortOrder { get; set; }

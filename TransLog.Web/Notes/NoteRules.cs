@@ -34,7 +34,43 @@ public static partial class NoteRules
     /// <summary>Every company starts with these (no plan).</summary>
     public static readonly string[] Defaults = { "General", "Damage", "Breakdown" };
 
-    public const string EmptyNote = "Write something or add a photo.";
+    public const string EmptyNote = "Write something or add a photo or a voice note.";
+
+    // ---- Part 9c: voice notes ----
+
+    /// <summary>Voice notes per note.</summary>
+    public const int MaxVoices = 3;
+
+    /// <summary>The phone stops a recording at 2 minutes.</summary>
+    public const int MaxVoiceSeconds = 120;
+
+    /// <summary>2 minutes at 32 kbit/s (Opus, Android) is about 0.5 MB; an iPhone's AAC is bigger. The server takes up to this.</summary>
+    public const int MaxVoiceBytes = 4 * 1024 * 1024;
+
+    /// <summary>
+    /// What a recording is, from its first bytes (the phone's word is not trusted): WebM (Android Chrome), Ogg (Firefox)
+    /// or MP4 (iPhone Safari). Null = not a recording TransLog keeps.
+    /// </summary>
+    public static (string ContentType, string Extension)? VoiceFormat(byte[]? bytes)
+    {
+        if (bytes is null || bytes.Length < 12)
+            return null;
+        if (bytes[0] == 0x1A && bytes[1] == 0x45 && bytes[2] == 0xDF && bytes[3] == 0xA3)
+            return ("audio/webm", ".webm");
+        if (bytes[0] == (byte)'O' && bytes[1] == (byte)'g' && bytes[2] == (byte)'g' && bytes[3] == (byte)'S')
+            return ("audio/ogg", ".ogg");
+        if (bytes[4] == (byte)'f' && bytes[5] == (byte)'t' && bytes[6] == (byte)'y' && bytes[7] == (byte)'p')
+            return ("audio/mp4", ".m4a");
+        return null;
+    }
+
+    /// <summary>The length the phone measured, kept within 1 second and 2 minutes; null when the phone did not say.</summary>
+    public static int? VoiceSeconds(int? phoneSaid) =>
+        phoneSaid is int s && s > 0 ? Math.Min(s, MaxVoiceSeconds) : null;
+
+    /// <summary>45 → "0:45", 120 → "2:00".</summary>
+    public static string Duration(int seconds) =>
+        (seconds / 60).ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + (seconds % 60).ToString("00", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>A name or one-line text: trimmed, inner spaces made single; null when empty.</summary>
     public static string? Line(string? s, int max)
