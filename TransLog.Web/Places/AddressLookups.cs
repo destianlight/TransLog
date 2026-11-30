@@ -29,7 +29,7 @@ public sealed class AddressOptions
     public string GeoapifyKey { get; set; } = "";
 
     /// <summary>Each call gives up after this many seconds and the next service is asked.</summary>
-    public int TimeoutSeconds { get; set; } = 10;
+    public int TimeoutSeconds { get; set; } = 5;
 
     /// <summary>A saved address this close to the new point is used without asking a service.</summary>
     public int SameWithinMetres { get; set; } = 50;
