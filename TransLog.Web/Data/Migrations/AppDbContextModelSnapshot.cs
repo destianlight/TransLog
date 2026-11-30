@@ -1171,6 +1171,13 @@ namespace TransLog.Web.Data.Migrations
                         .HasPrecision(9, 6)
                         .HasColumnType("decimal(9,6)");
 
+                    b.Property<int>("MissingCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MissingSteps")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<DateTime>("ReceivedAt")
                         .HasColumnType("datetime2");
 
@@ -1215,6 +1222,62 @@ namespace TransLog.Web.Data.Migrations
                     b.HasIndex("CompanyId", "VehicleId", "CreatedAt");
 
                     b.ToTable("Notes");
+                });
+
+            modelBuilder.Entity("TransLog.Web.Data.NoteAnswer", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("Accuracy")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("Latitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<DateTime?>("LocationTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<int>("NoteId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StepId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("StepName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<bool?>("YesNo")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "NoteId");
+
+                    b.ToTable("NoteAnswers");
                 });
 
             modelBuilder.Entity("TransLog.Web.Data.NoteAttachment", b =>
@@ -1440,10 +1503,16 @@ namespace TransLog.Web.Data.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(80)
                         .HasColumnType("nvarchar(80)");
+
+                    b.Property<bool>("Required")
+                        .HasColumnType("bit");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
@@ -1930,6 +1999,18 @@ namespace TransLog.Web.Data.Migrations
                     b.Navigation("Vehicle");
                 });
 
+            modelBuilder.Entity("TransLog.Web.Data.NoteAnswer", b =>
+                {
+                    b.HasOne("TransLog.Web.Data.Note", "Note")
+                        .WithMany("Answers")
+                        .HasForeignKey("CompanyId", "NoteId")
+                        .HasPrincipalKey("CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Note");
+                });
+
             modelBuilder.Entity("TransLog.Web.Data.NoteAttachment", b =>
                 {
                     b.HasOne("TransLog.Web.Data.Note", "Note")
@@ -2026,6 +2107,8 @@ namespace TransLog.Web.Data.Migrations
 
             modelBuilder.Entity("TransLog.Web.Data.Note", b =>
                 {
+                    b.Navigation("Answers");
+
                     b.Navigation("Attachments");
                 });
 
