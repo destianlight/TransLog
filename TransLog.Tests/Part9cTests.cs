@@ -168,16 +168,17 @@ public class Part9cTests(TestApp app) : IClassFixture<TestApp>
         var load = await NoteFlow.CategoryIdAsync(app, "Voice Test Three", "Load covered");
         Assert.Equal(HttpStatusCode.Redirect, (await Scenario.PostToAsync(owner, "/company/notes/setup", "/company/notes/setup?handler=AddStep",
             new() { ["categoryId"] = load.ToString(), ["name"] = "Trailer from the back", ["instruction"] = "", ["insight"] = "The back flap is closed." })).StatusCode);
+        var backStep = await NoteFlow.InDbAsync(app, db => db.NoteSteps.IgnoreQueryFilters().Where(x => x.CategoryId == load).Select(x => x.Id).SingleAsync());
         await NoteFlow.AddDriverWithLoginAsync(app, owner, "Peter", "Voicethree", "0829930003");
         await NoteFlow.AddDriverWithLoginAsync(app, owner, "Ayanda", "Voicefour", "0829930004");
 
         var phone = await _s.LoginAsync("0829930003", "driver1");
         var id = await SendOkAsync(phone, false, new() { ["categoryId"] = load.ToString() }, new[] { new Voice(Webm(), "12") },
-            new NoteFlow.Photo(TestJpeg.Make(1200, 900)));
+            new NoteFlow.Photo(TestJpeg.Make(1200, 900), backStep));
         var all = await AttachmentsAsync(id);
         var photo = Assert.Single(all, a => a.Kind == NoteAttachmentKind.Photo);
         var voice = Assert.Single(all, a => a.Kind == NoteAttachmentKind.Voice);
-        // The photo goes to the AI check (it may already be done by the worker); the voice note never does.
+        // The photo in its step goes to the AI check (it may already be done by the worker; Part 9e: extra photos are not checked); the voice note never does.
         Assert.NotNull(photo.AiResult);
         Assert.Null(voice.AiResult);
         Assert.Null(voice.StepId);

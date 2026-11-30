@@ -185,16 +185,17 @@ public class Part9dTests(TestApp app) : IClassFixture<TestApp>
         var load = await NoteFlow.CategoryIdAsync(app, "Video Test Three", "Load covered");
         Assert.Equal(HttpStatusCode.Redirect, (await Scenario.PostToAsync(owner, "/company/notes/setup", "/company/notes/setup?handler=AddStep",
             new() { ["categoryId"] = load.ToString(), ["name"] = "Trailer from the back", ["instruction"] = "", ["insight"] = "The back flap is closed." })).StatusCode);
+        var backStep = await NoteFlow.InDbAsync(app, db => db.NoteSteps.IgnoreQueryFilters().Where(x => x.CategoryId == load).Select(x => x.Id).SingleAsync());
         await NoteFlow.AddDriverWithLoginAsync(app, owner, "Thabo", "Videothree", "0829940003");
         await NoteFlow.AddDriverWithLoginAsync(app, owner, "Naledi", "Videofour", "0829940004");
 
         var phone = await _s.LoginAsync("0829940003", "driver1");
         var id = await SendOkAsync(phone, false, new() { ["categoryId"] = load.ToString() }, new[] { new Film(Webm(), "12", TestJpeg.Make(320, 180)) },
-            new NoteFlow.Photo(TestJpeg.Make(1200, 900)));
+            new NoteFlow.Photo(TestJpeg.Make(1200, 900), backStep));
         var all = await AttachmentsAsync(id);
         var photo = Assert.Single(all, a => a.Kind == NoteAttachmentKind.Photo);
         var film = Assert.Single(all, a => a.Kind == NoteAttachmentKind.Video);
-        // The photo goes to the AI check (it may already be done by the worker); the video never does.
+        // The photo in its step goes to the AI check (it may already be done by the worker; Part 9e: extra photos are not checked); the video never does.
         Assert.NotNull(photo.AiResult);
         Assert.Null(film.AiResult);
         Assert.Null(film.StepId);
