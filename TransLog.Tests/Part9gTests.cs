@@ -44,7 +44,7 @@ public class Part9gTests(TestApp app) : IClassFixture<TestApp>
     {
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var resolver = new AddressResolver(db, lookups, scope.ServiceProvider.GetRequiredService<IOptionsMonitor<AddressOptions>>());
+        var resolver = new AddressResolver(db, lookups, scope.ServiceProvider.GetRequiredService<IOptionsMonitor<AddressOptions>>(), new AddressSkipper());
         return await run(db, resolver, new AddressFiller(db, resolver));
     }
 
@@ -78,6 +78,49 @@ public class Part9gTests(TestApp app) : IClassFixture<TestApp>
 
         var saved = await NoteFlow.InDbAsync(app, db => db.KnownPlaces.CountAsync(p => p.Address == "P277/1, near Vondwe, Thulamela, Limpopo"));
         Assert.Equal(2, saved);
+    }
+
+    [Fact]
+    public async Task A_failed_service_is_skipped_for_the_next_5_lookups_then_asked_again()
+    {
+        var geo = new FakeLookup(AddressSource.Geo, (_, _) => Failed);
+        var nominatim = new FakeLookup(AddressSource.Nominatim, (_, _) => Found("N1, Midrand, Gauteng"));
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var resolver = new AddressResolver(db, new IAddressLookup[] { geo, nominatim },
+            scope.ServiceProvider.GetRequiredService<IOptionsMonitor<AddressOptions>>(), new AddressSkipper());
+
+        // Points about 1 km apart, so a saved address is never reused.
+        for (var i = 0; i < 6; i++)
+        {
+            var r = await resolver.ResolveAsync(-26.100000m - i * 0.01m, 28.100000m);
+            Assert.Equal(LookupStatus.Found, r.Status);
+            Assert.Equal(AddressSource.Nominatim, r.Source);
+        }
+        // Asked once, then skipped for 5 lookups.
+        Assert.Equal(1, geo.Calls);
+        Assert.Equal(6, nominatim.Calls);
+
+        // The 7th lookup asks Geo again.
+        await resolver.ResolveAsync(-26.200000m, 28.100000m);
+        Assert.Equal(2, geo.Calls);
+    }
+
+    [Fact]
+    public async Task A_skipped_service_means_no_address_from_the_next_one_is_not_final()
+    {
+        var geo = new FakeLookup(AddressSource.Geo, (_, _) => Failed);
+        var nominatim = new FakeLookup(AddressSource.Nominatim, (_, _) => AddressAnswer.Nothing);
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var resolver = new AddressResolver(db, new IAddressLookup[] { geo, nominatim },
+            scope.ServiceProvider.GetRequiredService<IOptionsMonitor<AddressOptions>>(), new AddressSkipper());
+
+        await resolver.ResolveAsync(-26.300000m, 28.200000m);
+        var second = await resolver.ResolveAsync(-26.310000m, 28.200000m);
+        Assert.Equal(1, geo.Calls);
+        Assert.Equal(LookupStatus.Failed, second.Status);
+        Assert.Contains("skipped (failed recently)", second.Trail);
     }
 
     [Fact]
