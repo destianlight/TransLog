@@ -18,10 +18,11 @@
             <div class="alert alert-success">@message</div>
         }
 
-        @* Notes still on the phone (filled by the script below). *@
-        <div id="noteWaiting" class="tl-card p-3 mb-3" hidden>
-            <div class="fw-semibold mb-2">@Icons.Svg("hourglass-split") Waiting to send</div>
-            <ul class="list-unstyled small mb-0" id="noteWaitingList"></ul>
+        @* Notes still on the phone (filled by the script below). Part 9f: each shows how far its sending is. *@
+        <div id="noteWaiting" class="tl-card p-3 mb-3" hidden data-send-status>
+            <div class="fw-semibold mb-2" id="noteWaitingTitle">@Icons.Svg("hourglass-split") Waiting to send</div>
+            <ul class="list-unstyled small mb-0 d-flex flex-column gap-3" id="noteWaitingList"></ul>
+            <div class="small text-body-secondary mt-2">Keep this page open until it says Sent. If you close it, the note stays on the phone and sends next time.</div>
         </div>
 
         @if (Model.Rows.Count == 0)
@@ -45,40 +46,102 @@
 @section Scripts {
     <script src="~/resources/page-note-queue.js" asp-append-version="true"></script>
     <script>
+        // Part 9f: the notes waiting on the phone, each with a progress bar while it is sent
+        // ("Sending 45% · 8.0 of 17.4 MB"), "No signal …" while waiting, and "Sent" before the list reloads.
         (function () {
-            var box = document.getElementById('noteWaiting'), list = document.getElementById('noteWaitingList'), sentAny = false;
-            function line(item) {
-                var li = document.createElement('li');
-                li.className = 'd-flex align-items-center gap-2 mb-1';
-                var label = document.createElement('span');
-                label.className = 'flex-grow-1 text-truncate';
+            var box = document.getElementById('noteWaiting'), list = document.getElementById('noteWaitingList');
+            var title = document.getElementById('noteWaitingTitle'), state = {}, items = [], sentItems = [];
+            function mb(bytes) { return (bytes / 1048576).toFixed(1); }
+            function size(item) {
+                var n = 0;
+                function add(b) { if (b && b.size) n += b.size; }
+                (item.photos || []).forEach(function (p) { add(p.photo); add(p.thumb); });
+                (item.voices || []).forEach(function (v) { add(v.audio); });
+                (item.videos || []).forEach(function (v) { add(v.video); add(v.thumb); });
+                return n;
+            }
+            function label(item) {
                 var photos = (item.photos || []).length, voices = (item.voices || []).length, videos = (item.videos || []).length;
-                label.textContent = (item.text ? item.text.slice(0, 60) : 'Note') + (photos ? ' · ' + photos + (photos === 1 ? ' photo' : ' photos') : '') +
+                return (item.text ? item.text.slice(0, 60) : 'Note') + (photos ? ' · ' + photos + (photos === 1 ? ' photo' : ' photos') : '') +
                     (voices ? ' · ' + voices + (voices === 1 ? ' voice note' : ' voice notes') : '') +
-                    (videos ? ' · ' + videos + (videos === 1 ? ' video' : ' videos') : '');
-                li.appendChild(label);
-                if (item.failed) {
-                    var why = document.createElement('span');
-                    why.className = 'text-danger';
-                    why.textContent = item.failed;
-                    li.appendChild(why);
+                    (videos ? ' · ' + videos + (videos === 1 ? ' video' : ' videos') : '') + ' · ' + mb(size(item)) + ' MB';
+            }
+            function line(item, sent) {
+                var st = sent ? { kind: 'sent' } : (item.failed ? { kind: 'failed', why: item.failed } : (state[item.key] || { kind: 'queued' }));
+                var li = document.createElement('li');
+                li.setAttribute('data-key', item.key);
+                var top = document.createElement('div');
+                top.className = 'd-flex align-items-center gap-2';
+                var name = document.createElement('span');
+                name.className = 'flex-grow-1 text-truncate fw-semibold';
+                name.textContent = label(item);
+                top.appendChild(name);
+                if (st.kind === 'failed') {
                     var drop = document.createElement('button');
                     drop.type = 'button';
                     drop.className = 'btn btn-sm btn-outline-danger';
                     drop.textContent = 'Remove';
                     drop.addEventListener('click', function () { TLNotes.remove(item.key); });
-                    li.appendChild(drop);
+                    top.appendChild(drop);
                 }
+                li.appendChild(top);
+                var pct = st.kind === 'sent' ? 100 : (st.pct || 0);
+                var bar = document.createElement('div');
+                bar.className = 'progress mt-1';
+                bar.style.height = '10px';
+                bar.setAttribute('role', 'progressbar');
+                bar.setAttribute('aria-valuemin', '0');
+                bar.setAttribute('aria-valuemax', '100');
+                bar.setAttribute('aria-valuenow', String(pct));
+                var fill = document.createElement('div');
+                fill.className = 'progress-bar' + (st.kind === 'sending' ? ' progress-bar-striped progress-bar-animated' : '') +
+                    (st.kind === 'sent' ? ' bg-success' : st.kind === 'failed' ? ' bg-danger' : st.kind === 'wait' ? ' bg-warning' : '');
+                fill.style.width = (st.kind === 'failed' ? 100 : pct) + '%';
+                bar.appendChild(fill);
+                li.appendChild(bar);
+                var what = document.createElement('div');
+                what.className = 'mt-1 ' + (st.kind === 'failed' ? 'text-danger' : st.kind === 'sent' ? 'text-success' : st.kind === 'wait' ? 'text-warning-emphasis' : 'text-body-secondary');
+                what.textContent = st.kind === 'sending' ? 'Sending ' + pct + '%' + (st.total ? ' · ' + mb(st.done) + ' of ' + mb(st.total) + ' MB' : '')
+                    : st.kind === 'sent' ? '✓ Sent'
+                    : st.kind === 'wait' ? st.why
+                    : st.kind === 'failed' ? st.why
+                    : 'Waiting its turn';
+                li.appendChild(what);
                 return li;
             }
-            window.addEventListener('tlnotes', function (e) {
+            function draw() {
                 list.innerHTML = '';
-                e.detail.items.forEach(function (i) { list.appendChild(line(i)); });
-                box.hidden = e.detail.count === 0;
+                sentItems.forEach(function (i) { list.appendChild(line(i, true)); });
+                items.forEach(function (i) { list.appendChild(line(i, false)); });
+                var kinds = items.map(function (i) { return i.failed ? 'failed' : (state[i.key] || {}).kind; });
+                var text = kinds.indexOf('sending') >= 0 ? 'Sending'
+                    : kinds.indexOf('wait') >= 0 ? 'Waiting for signal'
+                    : items.length ? 'Waiting to send' : 'Sent';
+                title.textContent = text;
+                box.hidden = items.length === 0 && sentItems.length === 0;
+            }
+            window.addEventListener('tlnotes', function (e) {
+                items = e.detail.items;
+                draw();
             });
-            TLNotes.sendAll({ onSent: function () { sentAny = true; } }).then(function () {
-                if (sentAny) location.reload();
+            var drawTimer = null;
+            TLNotes.watch({
+                onStart: function (item) { state[item.key] = { kind: 'sending', pct: 0 }; draw(); },
+                onProgress: function (item, p, done, total) {
+                    state[item.key] = { kind: 'sending', pct: p, done: done, total: total };
+                    // Redraw at most a few times a second.
+                    if (!drawTimer) drawTimer = setTimeout(function () { drawTimer = null; draw(); }, 250);
+                },
+                onSent: function (item) { delete state[item.key]; sentItems.push(item); },
+                onWait: function (item, why) { state[item.key] = { kind: 'wait', why: why }; draw(); },
+                onFailed: function (item) { delete state[item.key]; },
+                onDone: function (sent) { if (sent) setTimeout(function () { location.reload(); }, 1200); }
             });
+            window.addEventListener('offline', function () {
+                items.forEach(function (i) { if ((state[i.key] || {}).kind === 'sending') state[i.key] = { kind: 'wait', why: 'No signal. It sends by itself when the signal is back.' }; });
+                draw();
+            });
+            TLNotes.sendAll();
         })();
     </script>
 }

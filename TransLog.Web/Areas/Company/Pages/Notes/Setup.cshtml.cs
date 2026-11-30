@@ -17,6 +17,9 @@ namespace TransLog.Web.Areas.CompanyArea.Pages.Notes;
 /// stored; at most <see cref="NoteCheckRules.TestsPerDay"/> tests a day. No costs shown.
 /// Part 9e: up to 10 steps of any kind (photo, voice note, video, location, text, Yes/No), each with a Required switch.
 /// "Test a free photo" is gone (free photos are no longer matched to steps).
+/// Part 9f: saving a category or a step, adding, moving and removing a step work without a page load: a post with
+/// X-Requested-With: fetch gets the category back as HTML (_SetupCategory, header X-Done = what was done) or
+/// {ok: false, error} so nothing typed is lost. Without that header everything works as before (redirect or page).
 /// </summary>
 [RequestSizeLimit(10 * 1024 * 1024)]
 [RequestFormLimits(MultipartBodyLengthLimit = 10 * 1024 * 1024)]
@@ -118,11 +121,23 @@ public class SetupModel(NoteSetup setup, NoteChecker checker, AppDbContext db, A
 
     private PartialViewResult Result(NoteTestView view) => Partial("/Areas/Company/Pages/Notes/_NoteTestResult.cshtml", view);
 
+    private bool IsFetch => Request.Headers["X-Requested-With"] == "fetch";
+
     private async Task<IActionResult> AfterAsync(Task<string?> work, string done, int? open)
     {
         var error = await work;
         if (error == "Not found.")
             return NotFound();
+        if (IsFetch && open is int cardId)
+        {
+            if (error is not null)
+                return new JsonResult(new { ok = false, error });
+            var category = (await setup.CategoriesAsync(activeOnly: false)).FirstOrDefault(c => c.Id == cardId);
+            if (category is null)
+                return NotFound();
+            Response.Headers["X-Done"] = done;
+            return Partial("/Areas/Company/Pages/Notes/_SetupCategory.cshtml", new NoteSetupCard(category, true));
+        }
         if (error is not null)
         {
             Error = error;
@@ -131,6 +146,9 @@ public class SetupModel(NoteSetup setup, NoteChecker checker, AppDbContext db, A
             return Page();
         }
         TempData["Message"] = done;
-        return open is int o ? RedirectToPage(new { open = o }) : RedirectToPage();
+        return open is int o ? RedirectToPage(null, null, new { open = o }, "cat" + NoteSetup.IdText(o)) : RedirectToPage();
     }
 }
+
+/// <summary>Part 9f: one category box on Note categories (<c>_SetupCategory.cshtml</c>); <see cref="Open"/> = unfolded.</summary>
+public sealed record NoteSetupCard(NoteCategory Category, bool Open);

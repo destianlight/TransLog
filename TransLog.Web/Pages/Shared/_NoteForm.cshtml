@@ -2,7 +2,7 @@
 @using TransLog.Web.Notes
 @* Part 9a: the note form for drivers and the office. Everything is optional: nothing here blocks sending, except an
    empty note. page-note-form.js shrinks the photos, records voice notes (Part 9c: up to 3, 2 minutes each, tap to
-   start and tap to stop), Part 9d: records one video (up to 30 seconds, about 720p, about 4 MB, with sound: the camera
+   start and tap to stop), Part 9d: records one video (Part 9f: up to 5 minutes, about 360p, about 17 MB, with sound: the camera
    opens first, tap Start, tap Stop), keeps a draft on the device and sends (driver: via the phone's waiting list,
    page-note-queue.js; office: at once).
    Part 9e: a category's steps are a workflow: each asks for a photo, a voice note, a video, the location, a short text
@@ -61,7 +61,7 @@
         <div class="d-flex flex-wrap align-items-center gap-2">
             <button type="button" class="btn btn-outline-secondary" id="noteFilm" data-film>@Icons.Svg("camera-video-fill") Record a video</button>
         </div>
-        <div class="small text-body-secondary mt-2" id="noteVideoHint">@("The camera opens first: point it, tap Start, tap Stop when done. Up to " + Model.MaxVideoSeconds + " seconds, with sound.")</div>
+        <div class="small text-body-secondary mt-2" id="noteVideoHint">@("The camera opens first: point it, tap Start, tap Stop when done. Up to " + (Model.MaxVideoSeconds >= 120 ? Model.MaxVideoSeconds / 60 + " minutes" : Model.MaxVideoSeconds + " seconds") + ", with sound.")</div>
     </div>
 
     <div class="tl-card p-3">

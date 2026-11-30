@@ -1,0 +1,135 @@
+@model TransLog.Web.Areas.CompanyArea.Pages.Notes.NoteSetupCard
+@using TransLog.Web.Data
+@using TransLog.Web.Notes
+@*
+   Part 9f: one category on Note categories, also sent back alone after a save made without a page load
+   (page-note-setup.js swaps it in place). Steps are folded: a short line (number, kind, name, Required, AI); tap to
+   open and edit. Forms with data-setup-ajax are sent by the script; without it (old browser) they post as before.
+*@
+@{
+    var c = Model.Category;
+    var catId = NoteSetup.IdText(c.Id);
+}
+<details class="tl-card p-3" id="@("cat" + catId)" data-category="@c.Id" open="@Model.Open">
+    <summary class="d-flex flex-wrap align-items-center gap-2">
+        <span class="fw-semibold">@c.Name</span>
+        @if (!c.IsActive)
+        {
+            <span class="badge text-bg-secondary">Off</span>
+        }
+        <span class="small text-body-secondary">@(c.Steps.Count == 0 ? "no steps" : c.Steps.Count == 1 ? "1 step" : c.Steps.Count + " steps")</span>
+    </summary>
+
+    <form method="post" asp-area="Company" asp-page="/Notes/Setup" asp-page-handler="SaveCategory" class="d-flex flex-wrap gap-2 align-items-center mt-3" data-setup-ajax>
+        <input type="hidden" name="categoryId" value="@catId" />
+        <input name="name" class="form-control form-control-sm w-auto flex-grow-1" maxlength="@NoteRules.MaxCategoryName" value="@c.Name" aria-label="Name" />
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" role="switch" name="isActive" value="true" id="@("on" + catId)" checked="@c.IsActive" />
+            <label class="form-check-label small" for="@("on" + catId)">On</label>
+        </div>
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Save</button>
+        <button type="submit" class="btn btn-sm btn-outline-secondary" formaction="@("?handler=CopyCategory")" data-copy data-no-ajax>Copy</button>
+    </form>
+    <div class="small mt-1" data-setup-msg data-category-msg></div>
+
+    <div class="mt-3">
+        <div class="small fw-semibold mb-2">Steps <span class="fw-normal text-body-secondary">(tap a step to change it)</span></div>
+        @for (var i = 0; i < c.Steps.Count; i++)
+        {
+            var s = c.Steps[i];
+            var stepId = NoteSetup.IdText(s.Id);
+            var isPhoto = s.Kind == NoteStepKind.Photo;
+            <details class="tl-setup-step border rounded-3 mb-2" data-step="@s.Id" data-step-kind="@((int)s.Kind)">
+                <summary class="d-flex align-items-center gap-2 px-2 py-2">
+                    <span class="small text-body-secondary">@((i + 1) + ".")</span>
+                    @Icons.Svg(NoteRules.KindIcon(s.Kind))
+                    <span class="fw-semibold text-truncate flex-grow-1">@s.Name</span>
+                    @if (s.Required)
+                    {
+                        <span class="badge text-bg-warning">Required</span>
+                    }
+                    @if (isPhoto && !string.IsNullOrWhiteSpace(s.Insight))
+                    {
+                        <span class="badge text-bg-info">AI</span>
+                    }
+                </summary>
+                <form method="post" asp-area="Company" asp-page="/Notes/Setup" asp-page-handler="SaveStep" class="px-2 pb-2" data-setup-ajax>
+                    <input type="hidden" name="categoryId" value="@catId" />
+                    <input type="hidden" name="stepId" value="@stepId" />
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <select name="kind" class="form-select form-select-sm w-auto" aria-label="What the step asks for" data-kind-select>
+                            @foreach (var k in NoteRules.Kinds)
+                            {
+                                <option value="@((int)k)" selected="@(k == s.Kind)">@NoteRules.KindLabel(k)</option>
+                            }
+                        </select>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" name="isRequired" value="true" id="@("req" + stepId)" checked="@s.Required" />
+                            <label class="form-check-label small" for="@("req" + stepId)">Required</label>
+                        </div>
+                    </div>
+                    <input name="name" class="form-control form-control-sm mb-2" maxlength="@NoteRules.MaxStepName" value="@s.Name" aria-label="Step name" />
+                    <textarea name="instruction" class="form-control form-control-sm mb-2" rows="2" maxlength="@NoteRules.MaxInstruction"
+                              placeholder="Instruction for the driver" aria-label="Instruction for the driver">@s.Instruction</textarea>
+                    <div data-photo-only hidden="@(!isPhoto)">
+                        <textarea name="insight" class="form-control form-control-sm mb-2" rows="2" maxlength="@NoteRules.MaxInsight"
+                                  placeholder="AI insight: what the photo must show" aria-label="AI insight">@s.Insight</textarea>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-sm btn-tl">Save</button>
+                        @if (i > 0)
+                        {
+                            <button type="submit" class="btn btn-sm btn-outline-secondary" formaction="@("?handler=MoveStep&by=-1")" aria-label="Move up">&uarr;</button>
+                        }
+                        @if (i < c.Steps.Count - 1)
+                        {
+                            <button type="submit" class="btn btn-sm btn-outline-secondary" formaction="@("?handler=MoveStep&by=1")" aria-label="Move down">&darr;</button>
+                        }
+                        @if (isPhoto)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-test-step="@s.Id" data-category-id="@c.Id">@Icons.Svg("lightning-charge-fill") Test a photo</button>
+                        }
+                        <button type="submit" class="btn btn-sm btn-outline-danger ms-auto" formaction="@("?handler=RemoveStep")"
+                                data-confirm="Notes already sent keep what was taken in it." data-confirm-title="Remove this step?" data-confirm-ok="Remove">@Icons.Svg("trash") Remove</button>
+                    </div>
+                    <div class="small mt-2" data-setup-msg></div>
+                    <div class="mt-2" data-test-result hidden></div>
+                </form>
+            </details>
+        }
+        @if (c.Steps.Count < NoteRules.MaxSteps)
+        {
+            <details class="mt-1" data-add-step>
+                <summary class="small fw-semibold">@Icons.Svg("plus-lg") Add a step</summary>
+                <form method="post" asp-area="Company" asp-page="/Notes/Setup" asp-page-handler="AddStep" class="mt-2" data-setup-ajax>
+                    <input type="hidden" name="categoryId" value="@catId" />
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <select name="kind" class="form-select form-select-sm w-auto" aria-label="What the step asks for" data-kind-select>
+                            @foreach (var k in NoteRules.Kinds)
+                            {
+                                <option value="@((int)k)">@NoteRules.KindLabel(k)</option>
+                            }
+                        </select>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" name="isRequired" value="true" id="@("reqNew" + catId)" />
+                            <label class="form-check-label small" for="@("reqNew" + catId)">Required</label>
+                        </div>
+                    </div>
+                    <input name="name" class="form-control form-control-sm mb-2" maxlength="@NoteRules.MaxStepName" placeholder="Name, for example: Trailer from the back" aria-label="Step name" />
+                    <textarea name="instruction" class="form-control form-control-sm mb-2" rows="2" maxlength="@NoteRules.MaxInstruction"
+                              placeholder="Instruction for the driver, for example: Stand behind the trailer so the whole back is in the photo." aria-label="Instruction for the driver"></textarea>
+                    <div data-photo-only>
+                        <textarea name="insight" class="form-control form-control-sm mb-2" rows="2" maxlength="@NoteRules.MaxInsight"
+                                  placeholder="AI insight, for example: The back flap is closed and strapped." aria-label="AI insight"></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-tl">Add</button>
+                    <div class="small mt-2" data-setup-msg></div>
+                </form>
+            </details>
+        }
+        else
+        {
+            <div class="small text-body-secondary">@("This category has " + NoteRules.MaxSteps + " steps, the most.")</div>
+        }
+    </div>
+</details>

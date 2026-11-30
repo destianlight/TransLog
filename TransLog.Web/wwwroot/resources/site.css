@@ -424,3 +424,12 @@ a.tl-avatar-link .tl-avatar-edit {
 .tl-note-new .fw-semibold { font-weight: 700 !important; }
 .tl-note-text { white-space: pre-line; overflow-wrap: anywhere; }
 .tl-note-photo { aspect-ratio: 1 / 1; object-fit: cover; }
+
+/* Part 9f: Note categories: folded steps (tap the line to open) and a short flash on a step just added. */
+.tl-setup-step > summary { cursor: pointer; list-style: none; }
+.tl-setup-step > summary::-webkit-details-marker { display: none; }
+.tl-setup-step > summary::after { content: "\25BE"; color: var(--bs-secondary-color); margin-left: .25rem; }
+.tl-setup-step[open] > summary::after { content: "\25B4"; }
+.tl-setup-step[open] { background: var(--bs-tertiary-bg); }
+.tl-setup-new { animation: tl-setup-flash 2s ease-out; }
+@keyframes tl-setup-flash { from { background: var(--bs-success-bg-subtle); } to { background: transparent; } }

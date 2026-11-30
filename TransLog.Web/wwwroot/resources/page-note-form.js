@@ -5,7 +5,7 @@
 // Part 9c: voice notes (up to 3, 2 minutes each): tap Record, tap Stop (it stops by itself at 2:00), listen, remove.
 // Recorded with the browser's MediaRecorder (Opus in WebM on Android, AAC in MP4 on an iPhone) at 32 kbit/s, so 2
 // minutes is about 0.5 MB. A phone that cannot record just says so; the note is sent without a voice note.
-// Part 9d: one video (up to 30 seconds, with sound), about 720p at about 1 Mbit/s (30 seconds is about 4 MB); a still
+// Part 9d: one video (Part 9f: up to 5 minutes, with sound), about 360p at about 0.4 Mbit/s (5 minutes is about 17 MB); a still
 // picture is taken from the camera for lists and the player. A video bigger than the server takes is not kept.
 // Only one recording at a time: voice or video.
 // Part 9e: the category's steps are a workflow. Each step asks for one thing: a photo, a voice note, a video, the
@@ -393,7 +393,14 @@
             }
             var cur = { recorder: recorder, stream: stream, chunks: [], start: Date.now(), timer: null, stepId: stepId };
             rec = cur;
-            recorder.ondataavailable = function (e) { if (e.data && e.data.size) cur.chunks.push(e.data); };
+            cur.bytes = 0;
+        recorder.ondataavailable = function (e) {
+            if (!e.data || !e.data.size) return;
+            cur.chunks.push(e.data);
+            cur.bytes += e.data.size;
+            // Part 9f: a phone that ignores the bit rate fills the limit early: stop with room to spare, keep the video.
+            if (cur.bytes >= maxFilmBytes - 1048576 && !cur.stopping) { cur.full = true; stopFilming(); }
+        };
             recorder.onstop = function () { finishRecording(cur); };
             recorder.start(1000);
             cur.timer = setInterval(showTime, 250);
@@ -538,7 +545,7 @@
         }
         if (state.videos.length >= maxVideos || rec || cam) return;
         filmBtn.disabled = true;
-        var picture = { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } };
+        var picture = { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24, max: 30 } };
         var noSound = false;
         navigator.mediaDevices.getUserMedia({ video: picture, audio: { echoCancellation: true, noiseSuppression: true } }).catch(function () {
             // No microphone (or it is not allowed): a video without sound is still a video.
@@ -551,7 +558,7 @@
             var playing = camView.play();
             if (playing && playing.catch) playing.catch(function () { });
             camTitle.textContent = (step ? step.name + ': ' : '') + (noSound ? 'no microphone, the video has no sound. ' : '') +
-                'Point the camera, then tap Start. Up to ' + maxFilmSecs + ' seconds.';
+                'Point the camera, then tap Start. Up to ' + (maxFilmSecs >= 120 ? Math.round(maxFilmSecs / 60) + ' minutes.' : maxFilmSecs + ' seconds.');
             cameraLook(false);
             camBox.hidden = false;
             updateSend();
@@ -572,7 +579,7 @@
     function startFilming() {
         var cur = cam;
         if (!cur || cur.recorder) return;
-        var type = videoType(), recorder = null, opts = { videoBitsPerSecond: 1000000, audioBitsPerSecond: 64000 };
+        var type = videoType(), recorder = null, opts = { videoBitsPerSecond: 400000, audioBitsPerSecond: 64000 };
         if (type) opts.mimeType = type;
         try {
             recorder = new MediaRecorder(cur.stream, opts);
@@ -587,7 +594,14 @@
         }
         cur.recorder = recorder;
         cur.start = Date.now();
-        recorder.ondataavailable = function (e) { if (e.data && e.data.size) cur.chunks.push(e.data); };
+        cur.bytes = 0;
+        recorder.ondataavailable = function (e) {
+            if (!e.data || !e.data.size) return;
+            cur.chunks.push(e.data);
+            cur.bytes += e.data.size;
+            // Part 9f: a phone that ignores the bit rate fills the limit early: stop with room to spare, keep the video.
+            if (cur.bytes >= maxFilmBytes - 1048576 && !cur.stopping) { cur.full = true; stopFilming(); }
+        };
         recorder.onstop = function () { finishFilming(cur); };
         recorder.start(1000);
         cur.timer = setInterval(showFilmTime, 250);
@@ -615,7 +629,10 @@
             var stepId = cur.stepId && stepById(cur.stepId) && !find(state.videos, cur.stepId) ? cur.stepId : null;
             if (video.size === 0) filmMessage(cur.stepId, 'Nothing was recorded. Try again.');
             else if (video.size > maxFilmBytes) filmMessage(cur.stepId, 'This video is too big to send (' + megabytes(video.size) + ' MB). Record a shorter one.');
-            else if (state.videos.length < maxVideos) state.videos.push({ id: nextId++, stepId: stepId, video: video, type: type, secs: secs, thumb: thumb || null });
+            else if (state.videos.length < maxVideos) {
+                state.videos.push({ id: nextId++, stepId: stepId, video: video, type: type, secs: secs, thumb: thumb || null });
+                if (cur.full) filmMessage(cur.stepId, 'The video stopped at ' + clock(secs) + ': it reached the most this phone can send (' + megabytes(video.size) + ' MB).');
+            }
             closeCamera(cur);
             save();
         });
@@ -755,15 +772,16 @@
         recBtn.disabled = true;
         filmBtn.disabled = true;
 
+        // Part 9f: the note is kept on the phone and My notes sends it at once, with a progress bar there.
         if (driver) {
+            sendBtn.textContent = 'Saving on the phone…';
             TLNotes.add(item)
                 .then(function () { return TLNotes.clearDraft(mode); })
-                .then(function () { return TLNotes.sendAll(); })
                 .then(function () { location.href = doneUrl; }, function () { location.href = doneUrl; });
             return;
         }
         sendBtn.textContent = 'Sending…';
-        TLNotes.post(sendUrl, item, function (p) { sendBtn.textContent = 'Sending… ' + p + '%'; })
+        TLNotes.post(sendUrl, item, function (p, a, b) { sendBtn.textContent = 'Sending… ' + p + '%' + (b ? ' · ' + megabytes(a) + ' of ' + megabytes(b) + ' MB' : ''); })
             .then(function (answer) {
                 return TLNotes.clearDraft(mode).then(function () { location.href = doneUrl + answer.id; });
             }, function (e) {

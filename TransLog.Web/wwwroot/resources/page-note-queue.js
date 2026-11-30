@@ -120,41 +120,66 @@
     }
 
     // Posts one note. Resolves with the answer; rejects with .permanent = true when the server refused the note itself.
+    // onProgress(percent, bytesSent, bytesInAll). Part 9f: no fixed time limit (a 5-minute video on weak signal takes a
+    // while); the send is given up when nothing moves for a minute while sending, or two minutes after the last byte.
     function post(url, item, onProgress) {
         return new Promise(function (resolve, reject) {
-            var x = new XMLHttpRequest();
+            var x = new XMLHttpRequest(), last = Date.now(), uploaded = false, watch = null, over = false;
+            function done() { over = true; if (watch) clearInterval(watch); }
             x.open('POST', url);
             x.setRequestHeader('RequestVerificationToken', token());
-            x.timeout = 180000;
-            if (onProgress) x.upload.onprogress = function (e) { if (e.lengthComputable) onProgress(Math.round(e.loaded * 100 / e.total)); };
+            x.upload.onprogress = function (e) {
+                last = Date.now();
+                if (onProgress && e.lengthComputable) onProgress(Math.round(e.loaded * 100 / e.total), e.loaded, e.total);
+            };
+            x.upload.onload = function () { uploaded = true; last = Date.now(); };
+            watch = setInterval(function () {
+                if (over) return;
+                if (Date.now() - last > (uploaded ? 120000 : 60000)) x.abort();
+            }, 5000);
+            x.onabort = function () { done(); reject(failure('No signal. The note will send later.', false)); };
             x.onload = function () {
+                done();
                 var type = x.getResponseHeader('content-type') || '', json = null;
                 if (type.indexOf('json') >= 0) { try { json = JSON.parse(x.responseText); } catch (e) { json = null; } }
                 if (x.status === 200 && json && json.ok) resolve(json);
                 else if (x.status === 400 && json && json.error) reject(failure(json.error, true));
                 else if ((x.responseURL || '').indexOf('/login') >= 0) reject(failure('Log in again to send your notes.', false));
+                else if (x.status === 413) reject(failure('This note is too big to send. Remove it and send it again with a shorter video.', true));
                 else reject(failure('The server did not take the note (' + x.status + '). It will try again.', false));
             };
-            x.onerror = function () { reject(failure('No signal. The note will send later.', false)); };
-            x.ontimeout = function () { reject(failure('No signal. The note will send later.', false)); };
+            x.onerror = function () { done(); reject(failure('No signal. The note will send later.', false)); };
             x.send(formData(item));
         });
     }
 
     // Sends every waiting note, oldest first; stops at the first one that cannot go now (no signal).
+    // Hooks (all optional): onStart(item), onProgress(item, percent, sent, total), onSent(item, answer),
+    // onFailed(item, why), onWait(item, why), onDone(howManySent). Part 9f: a page can set standing hooks with
+    // TLNotes.watch(hooks); they are used when sendAll is called without its own (signal back, every 30 seconds).
+    var standing = null;
     function sendAll(hooks) {
-        hooks = hooks || {};
-        if (sending || !navigator.onLine) return notify();
+        hooks = hooks || standing || {};
+        if (sending) return notify();
+        if (!navigator.onLine) {
+            return all().then(function (items) {
+                var first = items.filter(function (i) { return !i.failed; })[0];
+                if (first && hooks.onWait) hooks.onWait(first, 'No signal. It sends by itself when the signal is back.');
+            }).catch(function () { }).then(notify);
+        }
         sending = true;
+        var sent = 0;
         return all().then(function (items) {
             var chain = Promise.resolve(), stop = false;
             items.forEach(function (item) {
                 chain = chain.then(function () {
                     if (stop || item.failed) return;
                     if (hooks.onStart) hooks.onStart(item);
-                    return post(SEND_URL, item, hooks.onProgress && function (p) { hooks.onProgress(item, p); })
+                    return post(SEND_URL, item, hooks.onProgress && function (p, a, b) { hooks.onProgress(item, p, a, b); })
                         .then(function (answer) {
-                            return remove(item.key).then(function () { if (hooks.onSent) hooks.onSent(item, answer); });
+                            sent++;
+                            if (hooks.onSent) hooks.onSent(item, answer);
+                            return remove(item.key);
                         }, function (e) {
                             if (e.permanent) {
                                 item.failed = e.message;
@@ -168,9 +193,11 @@
             return chain;
         }).catch(function () { /* storage not available */ }).then(function () {
             sending = false;
+            if (hooks.onDone) hooks.onDone(sent);
             return notify();
         });
     }
+    function watch(hooks) { standing = hooks || null; }
 
     function add(item) { return put(item).then(notify); }
 
@@ -190,7 +217,7 @@
     }
 
     window.TLNotes = {
-        add: add, all: all, remove: remove, sendAll: sendAll, count: notify, newKey: newKey, post: post,
+        add: add, all: all, remove: remove, sendAll: sendAll, watch: watch, count: notify, newKey: newKey, post: post,
         saveDraft: saveDraft, loadDraft: loadDraft, clearDraft: clearDraft
     };
 

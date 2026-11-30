@@ -33,8 +33,11 @@ public static partial class NoteRules
 
     public const int MaxThumbBytes = 512 * 1024;
 
-    /// <summary>The whole note in one request (10 photos with previews, 3 voice notes and a video fit; IIS refuses more than about 28 MB).</summary>
-    public const int MaxRequestBytes = 28 * 1024 * 1024;
+    /// <summary>
+    /// The whole note in one request (10 photos with previews, 3 voice notes and a 5-minute video fit). Part 9f: IIS
+    /// takes up to 64 MB because web.config raises its limit (the IIS default is about 28 MB).
+    /// </summary>
+    public const int MaxRequestBytes = 60 * 1024 * 1024;
 
     /// <summary>Every company starts with these (no plan).</summary>
     public static readonly string[] Defaults = { "General", "Damage", "Breakdown" };
@@ -74,14 +77,15 @@ public static partial class NoteRules
     /// <summary>Videos per note.</summary>
     public const int MaxVideos = 1;
 
-    /// <summary>The phone stops a video at 30 seconds.</summary>
-    public const int MaxVideoSeconds = 30;
+    /// <summary>The phone stops a video at 5 minutes (Part 9f; was 30 seconds in 9d).</summary>
+    public const int MaxVideoSeconds = 300;
 
     /// <summary>
-    /// The phone records about 720p at about 1 Mbit/s, so 30 seconds is about 4 MB. Some phones go over the bit rate they
-    /// were asked for; the server takes up to this (the phone refuses a bigger one before it is sent).
+    /// Part 9f: the phone records about 360p at about 0.4 Mbit/s with sound, so 5 minutes is about 17 MB. Some phones go
+    /// over the bit rate they were asked for: the phone stops the video early when it gets near this size, and the
+    /// server takes up to this.
     /// </summary>
-    public const int MaxVideoBytes = 8 * 1024 * 1024;
+    public const int MaxVideoBytes = 24 * 1024 * 1024;
 
     /// <summary>
     /// What a video is, from its first bytes (the phone's word is not trusted): WebM (Android Chrome, Firefox, PC Chrome
@@ -98,7 +102,7 @@ public static partial class NoteRules
         return null;
     }
 
-    /// <summary>The video's length as the phone measured it, kept within 1 and 30 seconds; null when the phone did not say.</summary>
+    /// <summary>The video's length as the phone measured it, kept within 1 second and 5 minutes; null when the phone did not say.</summary>
     public static int? VideoSeconds(int? phoneSaid) =>
         phoneSaid is int s && s > 0 ? Math.Min(s, MaxVideoSeconds) : null;
 

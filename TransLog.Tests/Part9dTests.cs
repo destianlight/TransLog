@@ -8,7 +8,7 @@ using TransLog.Web.Notes;
 namespace TransLog.Tests;
 
 /// <summary>
-/// Part 9d: one video per note (up to 30 seconds) on driver and office notes, with a still picture made on the phone.
+/// Part 9d: one video per note (up to 30 seconds; Part 9f: 5 minutes) on driver and office notes, with a still picture made on the phone.
 /// The file type comes from the recording itself; videos are only played, never checked by the AI; a video alone is a note.
 /// </summary>
 public class Part9dTests(TestApp app) : IClassFixture<TestApp>
@@ -66,7 +66,7 @@ public class Part9dTests(TestApp app) : IClassFixture<TestApp>
         return await b.Client.SendAsync(request);
     }
 
-    private static async Task<int> SendOkAsync(Browser b, bool office, Dictionary<string, string> fields, IReadOnlyList<Film> films, params NoteFlow.Photo[] photos)
+    internal static async Task<int> SendOkAsync(Browser b, bool office, Dictionary<string, string> fields, IReadOnlyList<Film> films, params NoteFlow.Photo[] photos)
     {
         var r = await SendAsync(b, office, fields, films, photos);
         var body = await r.Content.ReadAsStringAsync();
@@ -88,7 +88,7 @@ public class Part9dTests(TestApp app) : IClassFixture<TestApp>
         var formPage = await NoteFlow.HtmlAsync(phone, "/driver/notes/new");
         Assert.Contains("id=\"noteFilm\"", formPage);
         Assert.Contains("data-max-videos=\"1\"", formPage);
-        Assert.Contains("data-max-video-seconds=\"30\"", formPage);
+        Assert.Contains("data-max-video-seconds=\"300\"", formPage); // Part 9f: 5 minutes
         Assert.Contains("id=\"noteCamView\"", formPage);
 
         var video = Webm(5000);
@@ -139,27 +139,27 @@ public class Part9dTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
-    public async Task One_video_per_note_unknown_or_too_big_files_skipped_and_the_length_kept_within_30_seconds()
+    public async Task One_video_per_note_unknown_or_too_big_files_skipped_and_the_length_kept_within_5_minutes()
     {
         var owner = await _s.CompanyWithOwnerAsync("Video Test Two", "owner@video-two.test");
         await NoteFlow.AddDriverWithLoginAsync(app, owner, "Lerato", "Videotwo", "0829940002");
         var phone = await _s.LoginAsync("0829940002", "driver1");
 
-        // An MP4 said to be 90 s (kept as 30) with a still picture that is not a JPEG (not kept); a second video is not read.
+        // An MP4 said to be 400 s (kept as 300, Part 9f) with a still picture that is not a JPEG (not kept); a second video is not read.
         var id = await SendOkAsync(phone, false, new() { ["text"] = "Tyre flat, see video" }, new[]
         {
-            new Film(Mp4(), "90", new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }, "video.mp4"),
+            new Film(Mp4(), "400", new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }, "video.mp4"),
             new Film(Webm(), "10"),
         });
         var film = Assert.Single(await AttachmentsAsync(id));
         Assert.Equal("video/mp4", film.ContentType);
         Assert.EndsWith(".mp4", film.FilePath);
-        Assert.Equal(30, film.DurationSeconds);
+        Assert.Equal(300, film.DurationSeconds);
         Assert.Null(film.ThumbPath);
 
         // No still picture: the page has no poster, the list shows the video camera.
         var page = await NoteFlow.HtmlAsync(phone, "/driver/notes/" + id);
-        Assert.Contains("Video · 0:30", WebUtility.HtmlDecode(page));
+        Assert.Contains("Video · 5:00", WebUtility.HtmlDecode(page));
         Assert.DoesNotContain("poster=", page);
 
         // Not a video: skipped, and a note with nothing else is empty.
@@ -255,14 +255,16 @@ public class NoteVideoRuleTests
     }
 
     [Fact]
-    public void Lengths_stay_within_30_seconds()
+    public void Lengths_stay_within_5_minutes()
     {
         Assert.Equal(24, NoteRules.VideoSeconds(24));
-        Assert.Equal(30, NoteRules.VideoSeconds(31));
+        Assert.Equal(300, NoteRules.VideoSeconds(301));
+        Assert.Equal(31, NoteRules.VideoSeconds(31));
         Assert.Null(NoteRules.VideoSeconds(0));
         Assert.Null(NoteRules.VideoSeconds(-3));
         Assert.Null(NoteRules.VideoSeconds(null));
         Assert.Equal(1, NoteRules.MaxVideos);
-        Assert.True(NoteRules.MaxVideoBytes >= 4 * 1024 * 1024);
+        Assert.True(NoteRules.MaxVideoBytes >= 20 * 1024 * 1024); // 5 minutes at 360p is about 17 MB
+        Assert.True(NoteRules.MaxRequestBytes > NoteRules.MaxVideoBytes + 20 * 1024 * 1024);
     }
 }
