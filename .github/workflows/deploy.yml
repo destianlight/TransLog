@@ -5,6 +5,9 @@
 #   FTP_USER       the Plesk FTP user name
 #   FTP_PASSWORD   the Plesk FTP password
 #   DB_CONNECTION  the full SQL Server connection string
+# Part 9g, for addresses (may be empty; run Deploy again after changing one):
+#   GEO_API_KEY    the same value as GEO_API_KEY in the TransLogGeo repository (sent as X-Api-Key)
+#   GEOAPIFY_KEY   a Geoapify API key (optional; asked last)
 #
 # Files already on the server that are not in the build (uploads/, App_Data/) are never deleted.
 
@@ -18,9 +21,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
@@ -35,13 +38,17 @@ jobs:
           -p:PublishReadyToRun=true
           --output publish
 
-      # The connection string only exists on the server, never in the repository.
+      # The connection string and the address keys only exist on the server, never in the repository.
       - name: Write appsettings.Production.json
         env:
           DB_CONNECTION: ${{ secrets.DB_CONNECTION }}
+          GEO_API_KEY: ${{ secrets.GEO_API_KEY }}
+          GEOAPIFY_KEY: ${{ secrets.GEOAPIFY_KEY }}
         run: |
           if [ -z "$DB_CONNECTION" ]; then echo "::error::Secret DB_CONNECTION is not set."; exit 1; fi
-          jq -n --arg cs "$DB_CONNECTION" '{ConnectionStrings: {Default: $cs}}' > publish/appsettings.Production.json
+          if [ -z "$GEO_API_KEY" ]; then echo "::warning::Secret GEO_API_KEY is not set: TransLog Geo is not asked for addresses."; fi
+          jq -n --arg cs "$DB_CONNECTION" --arg geo "$GEO_API_KEY" --arg gfy "$GEOAPIFY_KEY" \
+            '{ConnectionStrings: {Default: $cs}, Address: {GeoKey: $geo, GeoapifyKey: $gfy}}' > publish/appsettings.Production.json
 
       - name: Install lftp
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
