@@ -1,0 +1,11 @@
+@model TransLog.Web.Places.AddressView
+@using TransLog.Web.Places
+@* Part 9g: the address of a location, with the credit line the OpenStreetMap licence asks for. Nothing when there is no
+   address (yet: it is filled in the background a few seconds after the slip or note arrives). *@
+@if (Model.Has)
+{
+    <div class="tl-address" data-address>
+        <span>@Model.Address</span>
+        <span class="d-block text-body-secondary tl-osm" data-osm>@AddressText.Credit(Model.Source)</span>
+    </div>
+}

@@ -89,7 +89,7 @@
                                 </li>
                                 @* Part 5a1/5a2a/5a2b: AI pages grouped in one dropdown. *@
                                 <li class="nav-item dropdown">
-                                    <a class="nav-link tl-navlink dropdown-toggle @On("/sysadmin/prompts") @On("/sysadmin/providers") @On("/sysadmin/settings") @On("/sysadmin/aitest") @On("/sysadmin/aireads") @On("/sysadmin/categories") @On("/sysadmin/aihelp")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">@Icons.Svg("cpu") AI</a>
+                                    <a class="nav-link tl-navlink dropdown-toggle @On("/sysadmin/prompts") @On("/sysadmin/providers") @On("/sysadmin/settings") @On("/sysadmin/addresses") @On("/sysadmin/aitest") @On("/sysadmin/aireads") @On("/sysadmin/categories") @On("/sysadmin/aihelp")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">@Icons.Svg("cpu") AI</a>
                                     <ul class="dropdown-menu dropdown-menu-end">
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/prompts")" asp-area="SysAdmin" asp-page="/Prompts/Index">@Icons.Svg("chat-square-text") AI prompts</a></li>
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/providers")" asp-area="SysAdmin" asp-page="/Providers/Index">@Icons.Svg("cpu") AI providers</a></li>
@@ -97,6 +97,7 @@
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/aireads")" asp-area="SysAdmin" asp-page="/AiReads">@Icons.Svg("list-check") AI reads</a></li>
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/categories")" asp-area="SysAdmin" asp-page="/Categories">@Icons.Svg("tags") Category suggestions</a></li>
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/settings")" asp-area="SysAdmin" asp-page="/Settings">@Icons.Svg("gear") Platform settings</a></li>
+                                        <li><a class="dropdown-item tl-navlink @On("/sysadmin/addresses")" asp-area="SysAdmin" asp-page="/Addresses">@Icons.Svg("geo-alt-fill") Addresses</a></li>
                                         <li><hr class="dropdown-divider" /></li>
                                         <li><a class="dropdown-item tl-navlink @On("/sysadmin/aihelp")" asp-area="SysAdmin" asp-page="/AiHelp">@Icons.Svg("question-circle") AI help</a></li>
                                     </ul>
@@ -229,7 +230,7 @@
 
     <footer class="tl-footer border-top">
         <div class="container d-flex flex-wrap justify-content-between gap-3 py-4 small text-body-secondary">
-            <span>&copy; @AppCulture.ToSast(DateTime.UtcNow).Year TransLog</span>
+            <span>&copy; @AppCulture.ToSast(DateTime.UtcNow).Year TransLog <span class="d-block" data-osm-footer>Addresses &copy; OpenStreetMap contributors</span></span>
             <div class="d-flex flex-wrap gap-4">
                 <a href="#">Privacy (POPIA)</a>
                 <a href="#">Terms</a>

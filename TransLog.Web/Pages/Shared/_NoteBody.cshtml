@@ -46,7 +46,7 @@
         @if (n.Latitude is decimal lat && n.Longitude is decimal lng)
         {
             <dt class="col-4 fw-normal text-body-secondary">Place</dt>
-            <dd class="col-8 mb-1"><a href="@("https://www.google.com/maps?q=" + lat.ToString(inv) + "," + lng.ToString(inv))" target="_blank" rel="noopener" data-note-place>@Icons.Svg("geo-alt-fill") On the map</a>@(n.Accuracy is int acc ? " (±" + acc + " m)" : "")</dd>
+            <dd class="col-8 mb-1"><partial name="_Address" model="TransLog.Web.Places.AddressView.Of(n)" /><a href="@("https://www.google.com/maps?q=" + lat.ToString(inv) + "," + lng.ToString(inv))" target="_blank" rel="noopener" data-note-place>@Icons.Svg("geo-alt-fill") On the map</a>@(n.Accuracy is int acc ? " (±" + acc + " m)" : "")</dd>
         }
         <dt class="col-4 fw-normal text-body-secondary">Seen</dt>
         <dd class="col-8 mb-1" data-note-seen>@(n.ViewedAt is DateTime seen ? (Model.ForDriver ? "Seen by the office on " : "") + AppCulture.ToSast(seen).ToString("yyyy-MM-dd HH:mm") + (Model.ForDriver || Model.ViewedBy is null ? "" : " by " + Model.ViewedBy) : "Not yet")</dd>
@@ -71,6 +71,7 @@
                 <dd class="col-7 mb-1" data-note-answer="@a.StepId">
                     @if (a.Kind == NoteStepKind.Location && a.Latitude is decimal aLat && a.Longitude is decimal aLng)
                     {
+                        <partial name="_Address" model="TransLog.Web.Places.AddressView.Of(a)" />
                         <a href="@("https://www.google.com/maps?q=" + aLat.ToString(inv) + "," + aLng.ToString(inv))" target="_blank" rel="noopener">On the map</a>@(a.Accuracy is int aAcc ? " (±" + aAcc + " m)" : "")
                     }
                     else if (a.YesNo is bool yn)

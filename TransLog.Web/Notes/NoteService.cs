@@ -218,7 +218,7 @@ public sealed record NoteSaveResult(bool Ok, int? NoteId = null, bool Duplicate 
 /// <summary>A note in a list (office Notes, My notes, the notes box on a vehicle, driver or slip page).</summary>
 public sealed record NoteRow(int Id, DateTime CreatedAt, string? Category, string? Preview, string? Vehicle, string? Driver,
     int? CaptureId, string By, bool Viewed, bool Removed, bool HasLocation, List<int> PhotoIds, int AiRemarks = 0, int Voices = 0,
-    int Videos = 0, int? VideoThumbId = null, int Missing = 0);
+    int Videos = 0, int? VideoThumbId = null, int Missing = 0, string? Address = null);
 
 /// <summary>Part 9c: a voice note on the note page ("Voice note 2 · 0:45").</summary>
 public sealed record NoteVoiceView(int Id, int Number, int? Seconds, string ContentType, string? StepName = null);
@@ -682,6 +682,7 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             Viewed = n.ViewedAt != null,
             Removed = n.RemovedAt != null,
             HasLocation = n.Latitude != null,
+            n.Address, // Part 9g
             PhotoIds = n.Attachments.Where(a => a.Kind == NoteAttachmentKind.Photo).OrderBy(a => a.SortOrder).Select(a => a.Id).ToList(),
             Voices = n.Attachments.Count(a => a.Kind == NoteAttachmentKind.Voice),
             Videos = n.Attachments.Count(a => a.Kind == NoteAttachmentKind.Video),
@@ -694,7 +695,7 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
         }).ToListAsync();
         return raw.Select(r => new NoteRow(r.Id, r.CreatedAt, r.Category, NoteRules.Preview(r.Text), r.Vehicle, r.Driver, r.CaptureId,
             NoteRules.By(r.Author, r.ByDriver), r.Viewed, r.Removed, r.HasLocation, r.PhotoIds, r.Remarks, r.Voices,
-            r.Videos, r.VideoThumbId, r.MissingCount)).ToList();
+            r.Videos, r.VideoThumbId, r.MissingCount, r.Address)).ToList();
     }
 
     /// <summary>Active vehicles for the note form (the chosen one stays in the list even when switched off).</summary>

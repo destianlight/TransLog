@@ -179,6 +179,20 @@ builder.Services.AddSingleton<TransLog.Web.Ai.IRateFetcher, TransLog.Web.Ai.Http
 builder.Services.AddScoped<TransLog.Web.Ai.ExchangeRates>();
 // Part 5d2: Check provider (the AI reads the provider's official pricing page; a SysAdmin applies the result).
 builder.Services.AddScoped<TransLog.Web.Ai.PriceCheck>();
+// Part 9g: addresses for slip photos, notes and location steps. Order asked: saved within 50 m, Geo, Nominatim, Geoapify.
+builder.Services.Configure<TransLog.Web.Places.AddressOptions>(builder.Configuration.GetSection(TransLog.Web.Places.AddressOptions.Section));
+builder.Services.AddHttpClient(TransLog.Web.Places.AddressOptions.HttpName, (sp, c) =>
+{
+    var seconds = sp.GetRequiredService<IConfiguration>().GetValue("Address:TimeoutSeconds", 3);
+    c.Timeout = TimeSpan.FromSeconds(Math.Clamp(seconds, 1, 30));
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("TransLog/1.0 (+https://trans-log.duckdns.org)");
+});
+builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.GeoAddressLookup>();
+builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.NominatimLookup>();
+builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.GeoapifyLookup>();
+builder.Services.AddScoped<TransLog.Web.Places.AddressResolver>();
+builder.Services.AddScoped<TransLog.Web.Places.AddressFiller>();
+builder.Services.AddHostedService<TransLog.Web.Places.AddressWorker>();
 
 builder.Services.Configure<RequestLocalizationOptions>(o =>
 {

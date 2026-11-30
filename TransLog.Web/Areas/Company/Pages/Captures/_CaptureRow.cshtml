@@ -40,6 +40,10 @@
                 if (!r.HasLocation) { <span> · no location</span> }
             }
         </div>
+        @if (!string.IsNullOrEmpty(r.Address))
+        {
+            <div class="text-body-secondary text-truncate" data-row-address>@Icons.Svg("geo-alt-fill") @r.Address</div>
+        }
         @if (r.TypeName is not null || r.EventDate is not null)
         {
             <div data-read="@r.CaptureId"><strong>@(r.TypeName ?? "Type not sure")</strong></div>

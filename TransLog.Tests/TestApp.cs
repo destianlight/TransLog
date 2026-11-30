@@ -49,6 +49,11 @@ public sealed class TestApp : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Ai:Worker:ReadDelaySeconds", "0");
         // Part 5d1: the worker never fetches the daily rate in tests (FakeAiWorkerApp runs the worker).
         builder.UseSetting("Ai:Worker:DailyRate", "false");
+        // Part 9g: no address lookups in tests (no network calls); Part9gTests run the filler with fake services.
+        builder.UseSetting("Address:Worker:Enabled", "false");
+        builder.UseSetting("Address:Nominatim", "false");
+        builder.UseSetting("Address:GeoKey", "");
+        builder.UseSetting("Address:GeoapifyKey", "");
         builder.ConfigureTestServices(s => s.AddSingleton<IRateFetcher>(Rates));
     }
 

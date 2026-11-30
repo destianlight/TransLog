@@ -30,6 +30,9 @@ public class SlipsModel(AppDbContext db) : PageModel
         /// <summary>Part 5c1: a check found something to look at (a small warning sign on the row).</summary>
         public bool HasChecks { get; init; }
 
+        /// <summary>Part 9g: the photo's address ("" or null = none yet).</summary>
+        public string? Address { get; init; }
+
         // Part 6a: why the office rejected it.
         public RejectReason? RejectReason { get; init; }
 
@@ -128,6 +131,7 @@ public class SlipsModel(AppDbContext db) : PageModel
                 EventDate = c.EventDate,
                 Reading = c.Status == CaptureStatus.Processing && c.AiLockedUntil != null && c.AiLockedUntil > now,
                 HasChecks = c.Flags.Any(f => f.Level == CheckLevel.Check),
+                Address = c.Images.OrderBy(i => i.SortOrder).Select(i => i.Address).FirstOrDefault(),
                 RejectReason = c.RejectReason,
                 ReviewNote = c.ReviewNote,
                 PhotoChecksJson = c.PhotoChecksJson,

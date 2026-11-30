@@ -433,3 +433,7 @@ a.tl-avatar-link .tl-avatar-edit {
 .tl-setup-step[open] { background: var(--bs-tertiary-bg); }
 .tl-setup-new { animation: tl-setup-flash 2s ease-out; }
 @keyframes tl-setup-flash { from { background: var(--bs-success-bg-subtle); } to { background: transparent; } }
+
+/* Part 9g: the address of a location and its OpenStreetMap credit line. */
+.tl-address { overflow-wrap: anywhere; }
+.tl-osm { font-size: .7rem; line-height: 1.2; }

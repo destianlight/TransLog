@@ -150,7 +150,7 @@ public class NoteStep
 /// Part 9a: a note by a driver or the office: text, photos and the place it was made, optionally about a vehicle,
 /// a driver and a slip. Nothing about a note is required except that it holds something. Never deleted, only removed.
 /// </summary>
-public class Note
+public class Note : IHasAddress
 {
     public int Id { get; set; }
 
@@ -202,6 +202,21 @@ public class Note
     /// <summary>UTC.</summary>
     public DateTime? LocationTime { get; set; }
 
+    // ---- Part 9g: the address of the location, filled in the background (Places/AddressFiller.cs) ----
+
+    /// <summary>"P277/1, near Vondwe, Thulamela, Limpopo". Null = not looked up yet; "" = looked up, no address found there.</summary>
+    [MaxLength(300)]
+    public string? Address { get; set; }
+
+    /// <summary>Which service gave the address (for the credit line under it).</summary>
+    public AddressSource AddressSource { get; set; }
+
+    /// <summary>UTC. When the address was filled; while <see cref="Address"/> is null: not before this time (lock or retry wait).</summary>
+    public DateTime? AddressAt { get; set; }
+
+    /// <summary>Failed tries (every service down or timed out); the filler gives up after 5.</summary>
+    public int AddressTries { get; set; }
+
     /// <summary>When an office user first opened it (UTC); null = new / unviewed. "Mark unviewed" clears it.</summary>
     public DateTime? ViewedAt { get; set; }
 
@@ -232,7 +247,7 @@ public class Note
 /// Part 9e: the answer to a location, text or Yes/No step of a note (photos, voice notes and videos taken in a step are
 /// <see cref="NoteAttachment"/>s with a StepId). One per step per note. Never sent to the AI.
 /// </summary>
-public class NoteAnswer
+public class NoteAnswer : IHasAddress
 {
     public int Id { get; set; }
 
@@ -268,6 +283,21 @@ public class NoteAnswer
 
     /// <summary>UTC.</summary>
     public DateTime? LocationTime { get; set; }
+
+    // ---- Part 9g: the address of the location, filled in the background (Places/AddressFiller.cs) ----
+
+    /// <summary>"P277/1, near Vondwe, Thulamela, Limpopo". Null = not looked up yet; "" = looked up, no address found there.</summary>
+    [MaxLength(300)]
+    public string? Address { get; set; }
+
+    /// <summary>Which service gave the address (for the credit line under it).</summary>
+    public AddressSource AddressSource { get; set; }
+
+    /// <summary>UTC. When the address was filled; while <see cref="Address"/> is null: not before this time (lock or retry wait).</summary>
+    public DateTime? AddressAt { get; set; }
+
+    /// <summary>Failed tries (every service down or timed out); the filler gives up after 5.</summary>
+    public int AddressTries { get; set; }
 
     /// <summary>The step's place in the plan when the note was sent.</summary>
     public int SortOrder { get; set; }

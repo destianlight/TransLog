@@ -318,7 +318,7 @@ public class CaptureEdit
 /// A photo of a capture. The files live on disk (see Storage/FileStore.cs); only their paths are stored here.
 /// One photo per capture for now; SortOrder allows more pages later.
 /// </summary>
-public class CaptureImage
+public class CaptureImage : IHasAddress
 {
     public int Id { get; set; }
 
@@ -365,6 +365,21 @@ public class CaptureImage
 
     /// <summary>UTC. When the phone got the fix.</summary>
     public DateTime? LocationTime { get; set; }
+
+    // ---- Part 9g: the address of the location, filled in the background (Places/AddressFiller.cs) ----
+
+    /// <summary>"P277/1, near Vondwe, Thulamela, Limpopo". Null = not looked up yet; "" = looked up, no address found there.</summary>
+    [MaxLength(300)]
+    public string? Address { get; set; }
+
+    /// <summary>Which service gave the address (for the credit line under it).</summary>
+    public AddressSource AddressSource { get; set; }
+
+    /// <summary>UTC. When the address was filled; while <see cref="Address"/> is null: not before this time (lock or retry wait).</summary>
+    public DateTime? AddressAt { get; set; }
+
+    /// <summary>Failed tries (every service down or timed out); the filler gives up after 5.</summary>
+    public int AddressTries { get; set; }
 }
 
 /// <summary>

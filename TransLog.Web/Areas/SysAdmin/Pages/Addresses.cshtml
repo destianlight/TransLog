@@ -1,0 +1,87 @@
+@page
+@model TransLog.Web.Areas.SysAdmin.Pages.AddressesModel
+@using TransLog.Web.Places
+@{
+    ViewData["Title"] = "Addresses";
+}
+
+<section class="tl-section">
+    <div class="container" style="max-width: 720px">
+        <h1 class="tl-h2 mb-1">Addresses</h1>
+        <p class="text-body-secondary small mb-3">@("Slip photos, notes and location steps get the address of their location in the background, a few seconds after they arrive. Order: a saved address within " + Model.Settings.SameWithinMetres + " m and under " + Model.Settings.KeepDays + " days old, then TransLog Geo, then Nominatim, then Geoapify. Each call gives up after " + Model.Settings.TimeoutSeconds + " s.")</p>
+
+        @if (TempData["Message"] is string message)
+        {
+            <div class="alert alert-success">@message</div>
+        }
+
+        <div class="tl-card mb-3" data-address-services>
+            <div class="fw-semibold mb-2">Services</div>
+            @foreach (var s in Model.Services)
+            {
+                <div class="d-flex gap-2 mb-2 small">
+                    <span class="badge @(s.IsOn ? "text-bg-success" : "text-bg-secondary") align-self-start">@(s.IsOn ? "On" : "Off")</span>
+                    <div class="min-w-0">
+                        <div class="fw-semibold">@s.Name</div>
+                        <div class="text-body-secondary text-break">@s.Note</div>
+                    </div>
+                </div>
+            }
+            <div class="form-text">The keys are GitHub secrets (Settings › Secrets and variables › Actions): <code>GEO_API_KEY</code> and <code>GEOAPIFY_KEY</code>. Deploy writes them on the server; run Deploy after changing one. This page never shows them.</div>
+        </div>
+
+        <div class="tl-card mb-3" data-address-counts>
+            <div class="fw-semibold mb-2">Numbers</div>
+            <dl class="row small mb-0">
+                <dt class="col-7 fw-normal text-body-secondary">Saved addresses</dt>
+                <dd class="col-5 mb-1" data-saved>@Model.Saved</dd>
+                <dt class="col-7 fw-normal text-body-secondary">Locations waiting for an address</dt>
+                <dd class="col-5 mb-1" data-waiting>@Model.Waiting</dd>
+                <dt class="col-7 fw-normal text-body-secondary">Given up (5 failed tries)</dt>
+                <dd class="col-5 mb-1" data-gave-up>@Model.GaveUp</dd>
+            </dl>
+            @if (Model.GaveUp > 0)
+            {
+                <form method="post" asp-page="/Addresses" asp-page-handler="Retry" class="mt-2">
+                    <button type="submit" class="btn btn-outline-primary btn-sm">@Icons.Svg("arrow-repeat") Try again</button>
+                </form>
+            }
+        </div>
+
+        <form method="post" asp-page="/Addresses" asp-page-handler="Try" class="tl-card mb-3" data-try-point>
+            <label for="Point" class="form-label fw-semibold">Try a point</label>
+            <div class="d-flex gap-2">
+                <input id="Point" name="Point" value="@Model.Point" class="form-control" inputmode="decimal" placeholder="-22.894700, 30.530412" />
+                <button type="submit" class="btn btn-primary">Try</button>
+            </div>
+            @if (Model.PointError is string error)
+            {
+                <div class="small text-danger mt-2" data-point-error>@error</div>
+            }
+            <div class="form-text">Latitude, longitude, or paste a Google Maps link. Asks every service that is on; nothing is saved.</div>
+
+            @if (Model.TriedPoint)
+            {
+                <div class="small mt-3" data-saved-near>
+                    <span class="fw-semibold">@("Saved within " + Model.Settings.SameWithinMetres + " m:")</span>
+                    @(Model.SavedNear ?? "none (a slip here would ask the services)")
+                </div>
+                @foreach (var t in Model.Tried)
+                {
+                    <div class="border-top pt-2 mt-2 small" data-tried="@t.Name">
+                        <div class="d-flex justify-content-between gap-2">
+                            <span class="fw-semibold">@t.Name</span>
+                            <span class="text-body-secondary">@(t.Ms > 0 ? t.Ms + " ms" : "")</span>
+                        </div>
+                        <div class="@(t.Ok ? "text-success" : "text-body-secondary")">@t.Result</div>
+                        @if (t.Address is string address)
+                        {
+                            <div class="text-break" data-tried-address>@address</div>
+                        }
+                    </div>
+                }
+                <div class="tl-osm text-body-secondary mt-2">@AddressText.Osm</div>
+            }
+        </form>
+    </div>
+</section>

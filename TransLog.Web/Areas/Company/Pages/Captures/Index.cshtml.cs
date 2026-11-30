@@ -25,6 +25,9 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
         // Part 5a2b2: what the AI read.
         public string? TypeName { get; init; }
 
+        /// <summary>Part 9g: the photo's address ("" or null = none yet).</summary>
+        public string? Address { get; init; }
+
         public DateOnly? EventDate { get; init; }
 
         /// <summary>Why it needs a look ("Type not sure", "Could not be read: …"); only shown while being checked.</summary>
@@ -256,6 +259,7 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
                 c.Status,
                 Source = c.Images.OrderBy(i => i.SortOrder).Select(i => (ImageSource?)i.Source).FirstOrDefault(),
                 HasLocation = c.Images.Any(i => i.Latitude != null),
+                Address = c.Images.OrderBy(i => i.SortOrder).Select(i => i.Address).FirstOrDefault(), // Part 9g
                 c.CapturedByUserId,
                 TypeName = c.CaptureType != null ? (c.Category != null ? c.CaptureType.Name + " · " + c.Category : c.CaptureType.Name) : null, // Part 7a: "Fuel slip · Diesel"
                 FieldsJson = c.CaptureType != null ? c.CaptureType.FieldsJson : null,
@@ -294,6 +298,7 @@ public class IndexModel(AppDbContext db, CaptureActions actions, CaptureReview r
             names.TryGetValue(r.CapturedByUserId, out var n) ? n : "")
         {
             TypeName = r.TypeName,
+            Address = r.Address,
             EventDate = r.EventDate,
             Note = r.Status == CaptureStatus.NeedsReview ? r.ErrorMessage : null,
             Values = ValuesOf(r.FieldsJson, r.DataJson),

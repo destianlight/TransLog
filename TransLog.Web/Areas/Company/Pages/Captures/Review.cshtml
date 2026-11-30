@@ -140,6 +140,7 @@
                             }
                         }
                     </div>
+                    <partial name="_Address" model="TransLog.Web.Places.AddressView.Of(img)" />
                     @if (reviewing && s.ErrorMessage is string note)
                     {
                         <div class="text-warning-emphasis mt-1">@Icons.Svg("exclamation-triangle") @note</div>

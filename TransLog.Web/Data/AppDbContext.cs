@@ -31,6 +31,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
 
     public DbSet<CaptureImage> CaptureImages => Set<CaptureImage>();
 
+    /// <summary>Part 9g: addresses found for points (shared, no tenant filter).</summary>
+    public DbSet<KnownPlace> KnownPlaces => Set<KnownPlace>();
+
     public DbSet<CaptureEdit> CaptureEdits => Set<CaptureEdit>();
 
     public DbSet<CaptureFlag> CaptureFlags => Set<CaptureFlag>();
@@ -190,6 +193,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
             e.Property(i => i.Longitude).HasPrecision(9, 6);
             e.Property(i => i.Sha256).IsFixedLength().IsUnicode(false);
             e.HasIndex(i => new { i.CompanyId, i.Sha256 });
+            // Part 9g: the address filler looks only at rows still waiting for an address.
+            e.HasIndex(i => i.AddressAt).HasDatabaseName("IX_CaptureImages_AddressWaiting").HasFilter("[Address] IS NULL AND [Latitude] IS NOT NULL");
+        });
+
+        // Part 9g: addresses found for points, looked up by a small box around a new point.
+        b.Entity<KnownPlace>(e =>
+        {
+            e.Property(p => p.Latitude).HasPrecision(9, 6);
+            e.Property(p => p.Longitude).HasPrecision(9, 6);
+            e.HasIndex(p => new { p.Latitude, p.Longitude });
         });
 
         // Part 5b2: changed values, one row per field per save.
@@ -278,6 +291,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
             e.HasIndex(n => new { n.CompanyId, n.VehicleId, n.CreatedAt });
             e.HasIndex(n => new { n.CompanyId, n.DriverId, n.CreatedAt });
             e.HasIndex(n => new { n.CompanyId, n.CaptureId });
+            e.HasIndex(n => n.AddressAt).HasDatabaseName("IX_Notes_AddressWaiting").HasFilter("[Address] IS NULL AND [Latitude] IS NOT NULL"); // Part 9g
             e.HasIndex(n => new { n.CompanyId, n.CreatedByUserId, n.CreatedAt });
             e.HasIndex(n => new { n.CompanyId, n.ViewedAt });
         });
@@ -312,6 +326,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentCompany
             e.Property(a => a.Latitude).HasPrecision(9, 6);
             e.Property(a => a.Longitude).HasPrecision(9, 6);
             e.HasIndex(a => new { a.CompanyId, a.NoteId });
+            e.HasIndex(a => a.AddressAt).HasDatabaseName("IX_NoteAnswers_AddressWaiting").HasFilter("[Address] IS NULL AND [Latitude] IS NOT NULL"); // Part 9g
         });
 
         // ---- AI prompts and capture types (Part 5a1) ----

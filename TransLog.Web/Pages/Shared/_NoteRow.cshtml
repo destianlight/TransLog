@@ -3,7 +3,7 @@
 @* Part 9a: one note in a list (office Notes, My notes, the notes box). New (unviewed) notes are bold with a "New" badge
    on office lists; a driver's list shows "Seen" instead. Part 9c: a microphone with the number of voice notes. Part 9d: a
    video camera; a note with a video and no photo shows the video's still picture. Part 9e: "2 steps missing" when a
-   driver sent it without some required steps. *@
+   driver sent it without some required steps. Part 9g: the address of the note's location. *@
 @{
     var r = Model.Row;
     var when = AppCulture.ToSast(r.CreatedAt).ToString("yyyy-MM-dd HH:mm");
@@ -81,10 +81,14 @@
             {
                 <span data-videos="@r.Videos">@Icons.Svg("camera-video-fill")</span>
             }
-            @if (r.HasLocation)
+            @if (r.HasLocation && string.IsNullOrEmpty(r.Address))
             {
                 <span>@Icons.Svg("geo-alt-fill")</span>
             }
         </span>
+        @if (!string.IsNullOrEmpty(r.Address))
+        {
+            <span class="d-block small text-body-secondary text-truncate" data-row-address>@Icons.Svg("geo-alt-fill") @r.Address</span>
+        }
     </span>
 </a>

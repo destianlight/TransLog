@@ -5,6 +5,7 @@
     ViewData["Title"] = "Slip";
     var s = Model.Slip;
     var inv = System.Globalization.CultureInfo.InvariantCulture;
+    var place = TransLog.Web.Places.AddressView.Of(s.Images.OrderBy(i => i.SortOrder).FirstOrDefault()); // Part 9g
 }
 
 <section class="tl-section pt-4">
@@ -56,6 +57,7 @@
                         <div class="fw-semibold">@("Slip " + ed.ToString("yyyy-MM-dd", inv))</div>
                     }
                     <div class="text-body-secondary">@("Photo " + AppCulture.ToSast(s.CapturedAt).ToString("yyyy-MM-dd HH:mm")) · @(Model.Vehicle ?? "No vehicle")</div>
+                    <partial name="_Address" model="place" />
                     <partial name="_CaptureProgress" model="new CaptureProgress(s.Id, s.Status)" />
                 </div>
             </div>
