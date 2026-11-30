@@ -732,6 +732,19 @@ namespace TransLog.Web.Data.Migrations
                     b.Property<int?>("Accuracy")
                         .HasColumnType("int");
 
+                    b.Property<string>("Address")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("AddressAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("AddressSource")
+                        .HasColumnType("int");
+
+                    b.Property<int>("AddressTries")
+                        .HasColumnType("int");
+
                     b.Property<int>("Bytes")
                         .HasColumnType("int");
 
@@ -787,6 +800,10 @@ namespace TransLog.Web.Data.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AddressAt")
+                        .HasDatabaseName("IX_CaptureImages_AddressWaiting")
+                        .HasFilter("[Address] IS NULL AND [Latitude] IS NOT NULL");
 
                     b.HasIndex("CompanyId", "CaptureId");
 
@@ -1125,6 +1142,43 @@ namespace TransLog.Web.Data.Migrations
                     b.ToTable("DriverVehicleLinks");
                 });
 
+            modelBuilder.Entity("TransLog.Web.Data.KnownPlace", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<bool>("Approximate")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("FoundAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("Latitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("Longitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Latitude", "Longitude");
+
+                    b.ToTable("KnownPlaces");
+                });
+
             modelBuilder.Entity("TransLog.Web.Data.Note", b =>
                 {
                     b.Property<int>("Id")
@@ -1134,6 +1188,19 @@ namespace TransLog.Web.Data.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<int?>("Accuracy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("AddressAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("AddressSource")
+                        .HasColumnType("int");
+
+                    b.Property<int>("AddressTries")
                         .HasColumnType("int");
 
                     b.Property<bool>("ByDriver")
@@ -1202,6 +1269,10 @@ namespace TransLog.Web.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AddressAt")
+                        .HasDatabaseName("IX_Notes_AddressWaiting")
+                        .HasFilter("[Address] IS NULL AND [Latitude] IS NOT NULL");
+
                     b.HasIndex("CreatedByUserId");
 
                     b.HasIndex("CompanyId", "CaptureId");
@@ -1233,6 +1304,19 @@ namespace TransLog.Web.Data.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<int?>("Accuracy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("AddressAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("AddressSource")
+                        .HasColumnType("int");
+
+                    b.Property<int>("AddressTries")
                         .HasColumnType("int");
 
                     b.Property<int>("CompanyId")
@@ -1274,6 +1358,10 @@ namespace TransLog.Web.Data.Migrations
                         .HasColumnType("bit");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AddressAt")
+                        .HasDatabaseName("IX_NoteAnswers_AddressWaiting")
+                        .HasFilter("[Address] IS NULL AND [Latitude] IS NOT NULL");
 
                     b.HasIndex("CompanyId", "NoteId");
 
