@@ -6,6 +6,10 @@ on:
       name:
         description: "Migration name, for example Initial (letters, digits and _ only)"
         required: true
+      run_test:
+        description: "Start Test after the migration is added?"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -16,9 +20,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
@@ -51,6 +55,7 @@ jobs:
           git show --stat --format="" HEAD
 
       - name: Start Test
+        if: ${{ inputs.run_test }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run test.yml --ref "${{ github.ref_name }}"
