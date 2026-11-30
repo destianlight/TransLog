@@ -64,6 +64,21 @@ builder.Services.ConfigureApplicationCookie(o =>
     o.LogoutPath = "/logout";
     o.ExpireTimeSpan = TimeSpan.FromDays(14);
     o.SlidingExpiration = true;
+    // Part 9h: not logged in on a /driver page goes to the driver login, everything else to the normal login.
+    o.Events.OnRedirectToLogin = ctx =>
+    {
+        if (ctx.Request.Headers["X-Requested-With"] == "XMLHttpRequest")
+        {
+            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        }
+        var target = ctx.Request.Path.StartsWithSegments("/driver", StringComparison.OrdinalIgnoreCase)
+            ? "/driver/login"
+            : ctx.Options.LoginPath.Value;
+        var back = Uri.EscapeDataString(ctx.Request.PathBase + ctx.Request.Path + ctx.Request.QueryString);
+        ctx.Response.Redirect($"{target}?{ctx.Options.ReturnUrlParameter}={back}");
+        return Task.CompletedTask;
+    };
     // Logged in but not allowed (e.g. an Owner opening /sysadmin): answer "not found".
     o.Events.OnRedirectToAccessDenied = ctx =>
     {
@@ -107,6 +122,7 @@ builder.Services.AddRazorPages(o =>
     o.Conventions.AuthorizeAreaFolder("SysAdmin", "/", Policies.SysAdmin);
     o.Conventions.AuthorizeAreaFolder("Company", "/", Policies.CompanyMember);
     o.Conventions.AuthorizeAreaFolder("Driver", "/", Policies.DriverMember);
+    o.Conventions.AllowAnonymousToAreaPage("Driver", "/Login"); // Part 9h: the driver login is open to everybody
     // Only the Owner manages users and settings (both rules apply).
     // Part 7a: Admins manage users too (never Owners) and see the Activity log; Settings stays Owner only.
     o.Conventions.AuthorizeAreaFolder("Company", "/Users", Policies.CompanyAdmin);
@@ -129,6 +145,7 @@ builder.Services.AddScoped<AuditLogger>();
 builder.Services.AddScoped<CurrentCompany>();
 builder.Services.AddScoped<TransLog.Web.Areas.CompanyArea.LinkService>();
 builder.Services.AddScoped<AreaBadges>();
+builder.Services.AddScoped<LoginService>(); // Part 9h: shared by /login and /driver/login
 // Part 4a: uploaded photos on disk (outside wwwroot) and saving captures.
 builder.Services.AddSingleton<IFileStore, LocalFileStore>();
 builder.Services.AddScoped<CaptureService>();
@@ -230,6 +247,7 @@ app.UseAuthorization();
 
 app.MapStaticAssets().AllowAnonymous();
 app.MapRazorPages().WithStaticAssets();
+app.MapPwa(); // Part 9h: /driver.webmanifest and /app-version
 app.MapPhotoFiles();
 app.MapHub<CaptureHub>(CaptureHub.Path);
 

@@ -1,0 +1,56 @@
+/* Part 9h: the driver login page (Areas/Driver/Pages/Login.cshtml, layout _Bare). Always dark, centred, nothing else. */
+
+body.tl-bare {
+    background: #0B1F3A;
+    --bs-body-bg: #0B1F3A;
+    --bs-body-color: #E6EDF7;
+    --bs-secondary-color: #9FB3CE;
+    --bs-border-color: #2A4468;
+}
+
+.tl-login {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+}
+
+.tl-login-logo {
+    width: 72px;
+    height: 72px;
+    margin-bottom: 2rem;
+}
+
+.tl-login-form {
+    width: 100%;
+    max-width: 360px;
+}
+
+/* The logo on a full-screen navy cover, then it fades away. The animation does the hiding, so there is no script to fail. */
+.tl-splash {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    background: #0B1F3A;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: tl-splash-out .5s ease 1.5s forwards;
+}
+
+.tl-splash img {
+    width: min(46vmin, 220px);
+    height: auto;
+}
+
+@keyframes tl-splash-out {
+    to { opacity: 0; visibility: hidden; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tl-splash { animation-duration: .01s; }
+}

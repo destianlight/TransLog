@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using TransLog.Web.Data;
+using TransLog.Web.Security;
 
 namespace TransLog.Web.Pages;
 
@@ -13,7 +14,9 @@ public class LogoutModel(SignInManager<AppUser> signIn) : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
+        // Part 9h: a driver lands on the driver login (inside the installed app), not on the public home page.
+        var wasDriver = User.IsInRole(Roles.Driver);
         await signIn.SignOutAsync();
-        return RedirectToPage("/Index");
+        return wasDriver ? LocalRedirect("/driver/login") : RedirectToPage("/Index");
     }
 }

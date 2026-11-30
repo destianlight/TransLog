@@ -1,0 +1,28 @@
+@* Part 9h: a bare page for the driver login: no menu, no footer, always dark. Declared before <html>: variables inside
+   <head> or <body> are not visible outside them. *@
+@{
+    var pageTitle = ViewData["Title"] is string pt ? $"{pt} – TransLog" : "TransLog";
+}
+<!DOCTYPE html>
+<html lang="en-ZA" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0B1F3A" />
+    <meta name="tl-version" content="@AppVersion.Value" />
+    <title>@pageTitle</title>
+    <link rel="manifest" href="/driver.webmanifest" />
+    <link rel="icon" href="~/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="~/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="~/resources/apple-touch-icon.png" />
+    <link rel="stylesheet" href="~/resources/lib-bootstrap.min.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/resources/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/resources/page-driver-login.css" asp-append-version="true" />
+</head>
+<body class="tl-bare">
+    @RenderBody()
+    <script src="~/resources/page-driver-app.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

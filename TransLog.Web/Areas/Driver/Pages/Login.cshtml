@@ -1,0 +1,48 @@
+@page
+@model LoginModel
+@{
+    Layout = "_Bare";
+    ViewData["Title"] = "Log in";
+}
+
+@* Part 9h: the logo for a second or two, then the login. The overlay hides itself with a CSS animation (so it never
+   sticks), and is removed at once when it already ran in this app session (after a wrong password, for example). *@
+<div id="tlSplash" class="tl-splash" aria-hidden="true">
+    <img src="~/resources/driver-splash.png" asp-append-version="true" alt="" />
+</div>
+<script>
+    (function () {
+        try {
+            var splash = document.getElementById('tlSplash');
+            if (sessionStorage.getItem('tlSplash')) splash.remove(); else sessionStorage.setItem('tlSplash', '1');
+        } catch (e) { /* no storage: the splash just shows once per page */ }
+    })();
+</script>
+
+<main class="tl-login">
+    <img class="tl-login-logo" src="~/resources/driver-splash.png" asp-append-version="true" width="72" height="72" alt="TransLog" />
+
+    <form method="post" class="tl-login-form" novalidate>
+        <input type="hidden" asp-for="ReturnUrl" />
+
+        @if (Model.Error is not null)
+        {
+            <div class="alert alert-danger" role="alert">@Model.Error</div>
+        }
+
+        <div class="mb-3">
+            <label asp-for="Login" class="form-label">Cell number</label>
+            <input asp-for="Login" class="form-control form-control-lg" type="tel" inputmode="tel"
+                   autocomplete="username" autocapitalize="none" />
+            <span asp-validation-for="Login" class="text-danger small"></span>
+        </div>
+        <div class="mb-4">
+            <label asp-for="Password" class="form-label">Password</label>
+            <input asp-for="Password" class="form-control form-control-lg" autocomplete="current-password" />
+            <span asp-validation-for="Password" class="text-danger small"></span>
+        </div>
+        <button type="submit" class="btn btn-tl btn-lg w-100">Log in</button>
+
+        <p class="small text-body-secondary text-center mt-4 mb-0">Forgot your password? Ask your company.</p>
+    </form>
+</main>

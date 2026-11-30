@@ -2,6 +2,8 @@
 @inject AreaBadges AreaBadges
 @{
     var signedIn = User.Identity?.IsAuthenticated == true;
+    // Part 9h: drivers get the dark theme and the driver app (manifest, install, new-version bar); everybody else follows the phone.
+    var isDriver = signedIn && User.IsInRole(Roles.Driver);
     var badge = signedIn ? await AreaBadges.ForAsync(User) : null;
     var whatsApp = Contact.WhatsAppLink(Configuration);
     var siteUrl = $"{Context.Request.Scheme}://{Context.Request.Host}";
@@ -18,16 +20,25 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
-    @* Follow the phone's light or dark setting. Runs before the CSS loads so there is no flash. *@
-    <script>
-        (function () {
-            var m = window.matchMedia('(prefers-color-scheme: dark)');
-            function set() { document.documentElement.setAttribute('data-bs-theme', m.matches ? 'dark' : 'light'); }
-            set();
-            m.addEventListener('change', set);
-        })();
-    </script>
+    <meta name="color-scheme" content="@(isDriver ? "dark" : "light dark")" />
+    @if (isDriver)
+    {
+        <script>document.documentElement.setAttribute('data-bs-theme', 'dark');</script>
+        <link rel="manifest" href="/driver.webmanifest" />
+        <meta name="tl-version" content="@AppVersion.Value" />
+    }
+    else
+    {
+        @* Follow the phone's light or dark setting. Runs before the CSS loads so there is no flash. *@
+        <script>
+            (function () {
+                var m = window.matchMedia('(prefers-color-scheme: dark)');
+                function set() { document.documentElement.setAttribute('data-bs-theme', m.matches ? 'dark' : 'light'); }
+                set();
+                m.addEventListener('change', set);
+            })();
+        </script>
+    }
     <title>@pageTitle</title>
     <meta name="description" content="@pageDescription" />
     <meta name="theme-color" content="#0B1F3A" />
@@ -241,6 +252,10 @@
 
     <script src="~/resources/lib-bootstrap.bundle.min.js" asp-append-version="true"></script>
     <script src="~/resources/site.js" asp-append-version="true"></script>
+    @if (isDriver)
+    {
+        <script src="~/resources/page-driver-app.js" asp-append-version="true"></script>
+    }
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

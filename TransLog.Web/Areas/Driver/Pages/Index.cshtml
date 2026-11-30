@@ -40,6 +40,12 @@
             </a>
         }
 
+        @* Part 9h: page-driver-app.js shows this only when the phone offers to install the app. *@
+        <div class="tl-card mb-3 d-flex align-items-center justify-content-between gap-3" id="tlInstall" hidden>
+            <span>Install TransLog on this phone</span>
+            <button type="button" class="btn btn-tl" id="tlInstallBtn">Install</button>
+        </div>
+
         <div class="d-grid gap-3">
             <a class="tl-card tl-card-link tl-bigbtn" asp-page="/Capture">
                 @Icons.Svg("camera")
