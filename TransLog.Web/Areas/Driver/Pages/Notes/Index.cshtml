@@ -52,9 +52,10 @@
                 li.className = 'd-flex align-items-center gap-2 mb-1';
                 var label = document.createElement('span');
                 label.className = 'flex-grow-1 text-truncate';
-                var photos = (item.photos || []).length, voices = (item.voices || []).length;
+                var photos = (item.photos || []).length, voices = (item.voices || []).length, videos = (item.videos || []).length;
                 label.textContent = (item.text ? item.text.slice(0, 60) : 'Note') + (photos ? ' · ' + photos + (photos === 1 ? ' photo' : ' photos') : '') +
-                    (voices ? ' · ' + voices + (voices === 1 ? ' voice note' : ' voice notes') : '');
+                    (voices ? ' · ' + voices + (voices === 1 ? ' voice note' : ' voice notes') : '') +
+                    (videos ? ' · ' + videos + (videos === 1 ? ' video' : ' videos') : '');
                 li.appendChild(label);
                 if (item.failed) {
                     var why = document.createElement('span');

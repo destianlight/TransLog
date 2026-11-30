@@ -23,6 +23,13 @@ public sealed record NoteFormView(
 
     public int MaxVoiceSeconds => NoteRules.MaxVoiceSeconds;
 
+    /// <summary>Part 9d: videos per note, their longest length and the most the phone may send.</summary>
+    public int MaxVideos => NoteRules.MaxVideos;
+
+    public int MaxVideoSeconds => NoteRules.MaxVideoSeconds;
+
+    public int MaxVideoBytes => NoteRules.MaxVideoBytes;
+
     public bool IsDriver => Mode == "driver";
 }
 
@@ -46,7 +53,8 @@ public sealed record NoteDetail(
     string? RemovedBy,
     List<NotePhotoView> Photos,
     bool ForDriver,
-    List<NoteVoiceView> Voices);
+    List<NoteVoiceView> Voices,
+    List<NoteVideoView> Videos);
 
 /// <summary>Part 9b: the answer of Test a photo on Note categories (nothing stored, no cost shown).</summary>
 public sealed record NoteTestView(string? Error, NoteCheckResult? Result, string? Reason, string? LooksLike, int TestsLeft);

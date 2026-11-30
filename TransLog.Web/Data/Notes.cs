@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace TransLog.Web.Data;
 
-/// <summary>Part 9: what a note attachment is. Stored as a number; never reorder. Voice (9c) and Video (9d) come later.</summary>
+/// <summary>Part 9: what a note attachment is. Stored as a number; never reorder. Voice since 9c, Video since 9d.</summary>
 public enum NoteAttachmentKind
 {
     Photo = 0,
@@ -186,7 +186,7 @@ public class Note
 }
 
 /// <summary>
-/// Part 9a: a photo of a note; Part 9c: also a voice note (video later). The file lives in the file store (notes/{company}/…), never in
+/// Part 9a: a photo of a note; Part 9c: also a voice note; Part 9d: also a video (its still picture in ThumbPath). The file lives in the file store (notes/{company}/…), never in
 /// the database.
 /// </summary>
 public class NoteAttachment
@@ -216,7 +216,7 @@ public class NoteAttachment
 
     public int? Height { get; set; }
 
-    /// <summary>Part 9c: a voice note's length in seconds, as the phone measured it (at most 120); video later.</summary>
+    /// <summary>Part 9c: a voice note's length in seconds, as the phone measured it (at most 120); Part 9d: a video's (at most 30).</summary>
     public int? DurationSeconds { get; set; }
 
     public int SortOrder { get; set; }

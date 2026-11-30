@@ -156,7 +156,7 @@ public class Part9cTests(TestApp app) : IClassFixture<TestApp>
         // A note with only a recording that cannot be used is empty.
         var empty = await SendAsync(phone, false, new(), new[] { new Voice(new byte[20], "5") });
         Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
-        Assert.Contains("Write something or add a photo or a voice note", await empty.Content.ReadAsStringAsync());
+        Assert.Contains("Write something or add a photo, a voice note or a video", await empty.Content.ReadAsStringAsync());
     }
 
     [Fact]

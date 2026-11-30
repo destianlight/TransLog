@@ -6,6 +6,10 @@
 // Part 9c: voice notes (up to 3, 2 minutes each): tap Record, tap Stop (it stops by itself at 2:00), listen, remove.
 // Recorded with the browser's MediaRecorder (Opus in WebM on Android, AAC in MP4 on an iPhone) at 32 kbit/s, so 2
 // minutes is about 0.5 MB. A phone that cannot record just says so; the note is sent without a voice note.
+// Part 9d: one video (up to 30 seconds, with sound). Record a video opens the camera in the page (back camera, about
+// 720p); tap Start, tap Stop (it stops by itself at 0:30, and when the phone locks). Recorded at about 1 Mbit/s, so 30
+// seconds is about 4 MB; a still picture is taken from the camera for lists and the player. A video bigger than the
+// server takes is not kept ("Record a shorter one"). Only one recording at a time: voice or video.
 (function () {
     'use strict';
 
@@ -24,13 +28,19 @@
     var maxVoices = parseInt(form.getAttribute('data-max-voices'), 10) || 3, maxSecs = parseInt(form.getAttribute('data-max-seconds'), 10) || 120;
     var recBtn = $('noteRecord'), recTime = $('noteRecTime'), voicesBox = $('noteVoices'), voiceHint = $('noteVoiceHint');
     var hintText = voiceHint ? voiceHint.textContent : '';
+    var maxVideos = parseInt(form.getAttribute('data-max-videos'), 10) || 1, maxFilmSecs = parseInt(form.getAttribute('data-max-video-seconds'), 10) || 30;
+    var maxFilmBytes = parseInt(form.getAttribute('data-max-video-bytes'), 10) || 8388608;
+    var filmBtn = $('noteFilm'), filmCancel = $('noteFilmCancel'), filmTime = $('noteFilmTime'), videosBox = $('noteVideos');
+    var camBox = $('noteCam'), camView = $('noteCamView'), videoHint = $('noteVideoHint');
+    var videoHintText = videoHint ? videoHint.textContent : '';
     var plans = [];
     try { plans = JSON.parse($('notePlans').textContent || '[]'); } catch (e) { plans = []; }
 
     // photos: [{ id, stepId (or null), photo (Blob), thumb (Blob), url }]
     // voices: [{ id, audio (Blob), type, secs, url }]
-    var state = { key: TLNotes.newKey(), createdAt: Date.now(), photos: [], voices: [] };
-    var target = null, loc = null, sending = false, nextId = 1, rec = null;
+    // videos: [{ id, video (Blob), type, secs, thumb (Blob or null), url, thumbUrl }]
+    var state = { key: TLNotes.newKey(), createdAt: Date.now(), photos: [], voices: [], videos: [] };
+    var target = null, loc = null, sending = false, nextId = 1, rec = null, cam = null;
 
     function icon(name) { return '<svg class="bi" aria-hidden="true"><use href="' + sprite + '#' + name + '"></use></svg>'; }
     function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
@@ -167,11 +177,15 @@
                 '<audio controls preload="metadata" class="w-100" src="' + voiceUrl(v) + '"></audio></div>';
         });
         voicesBox.innerHTML = html;
-        if (!rec) {
-            recBtn.disabled = state.voices.length >= maxVoices || sending;
-            recBtn.innerHTML = icon('mic-fill') + (state.voices.length >= maxVoices ? ' ' + maxVoices + ' voice notes (the most)' : ' Record a voice note');
-        }
+        voiceButton();
     }
+    function voiceButton() {
+        if (rec) return;
+        recBtn.disabled = state.voices.length >= maxVoices || sending || !!cam;
+        recBtn.innerHTML = icon('mic-fill') + (state.voices.length >= maxVoices ? ' ' + maxVoices + ' voice notes (the most)' : ' Record a voice note');
+    }
+    // Send waits while a voice note or a video is being recorded.
+    function updateSend() { sendBtn.disabled = sending || !!rec || !!cam; }
     function mimeType() {
         var types = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm'];
         if (!MediaRecorder.isTypeSupported) return '';
@@ -191,7 +205,7 @@
             voiceMessage('This browser cannot record a voice note. Write the note instead.');
             return;
         }
-        if (state.voices.length >= maxVoices) return;
+        if (state.voices.length >= maxVoices || cam) return;
         recBtn.disabled = true;
         navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
             var type = mimeType(), recorder = null;
@@ -217,7 +231,8 @@
             recBtn.classList.add('btn-danger');
             recBtn.innerHTML = icon('stop-fill') + ' Stop';
             recTime.hidden = false;
-            sendBtn.disabled = true;
+            updateSend();
+            filmButton();
             showTime();
         }, function (err) {
             recBtn.disabled = false;
@@ -244,7 +259,8 @@
         recBtn.classList.remove('btn-danger');
         recBtn.classList.add('btn-outline-secondary');
         recTime.hidden = true;
-        sendBtn.disabled = sending;
+        updateSend();
+        filmButton();
         if (audio.size > 0 && state.voices.length < maxVoices) state.voices.push({ id: nextId++, audio: audio, type: type, secs: secs });
         else if (audio.size === 0) voiceMessage('Nothing was recorded. Try again.');
         renderVoices();
@@ -265,6 +281,193 @@
         save();
     });
 
+    // ---------- Video (Part 9d) ----------
+    function videoUrl(v) { if (!v.url) v.url = URL.createObjectURL(v.video); return v.url; }
+    function stillUrl(v) { if (!v.thumbUrl && v.thumb) v.thumbUrl = URL.createObjectURL(v.thumb); return v.thumbUrl; }
+    function megabytes(bytes) { return (bytes / 1048576).toFixed(1); }
+    function videoMessage(message, isError) {
+        if (!videoHint) return;
+        videoHint.textContent = message || videoHintText;
+        videoHint.classList.toggle('text-danger', !!(message && isError));
+        videoHint.classList.toggle('text-body-secondary', !(message && isError));
+    }
+    function renderVideos() {
+        var html = '';
+        state.videos.forEach(function (v, i) {
+            var still = stillUrl(v);
+            html += '<div class="border rounded-3 p-2" data-video="' + v.id + '">' +
+                '<div class="d-flex align-items-center gap-2 mb-1"><span class="small fw-semibold me-auto">' + icon('camera-video-fill') + ' ' +
+                esc((state.videos.length > 1 ? 'Video ' + (i + 1) : 'Video') + ' · ' + clock(v.secs) + ' · ' + megabytes(v.video.size) + ' MB') + '</span>' +
+                '<button type="button" class="btn btn-sm btn-outline-danger" data-drop-video="' + v.id + '" aria-label="Remove video">' + icon('trash') + '</button></div>' +
+                '<video controls playsinline preload="metadata" class="w-100 rounded bg-black tl-note-video" src="' + videoUrl(v) + '"' +
+                (still ? ' poster="' + still + '"' : '') + '></video></div>';
+        });
+        videosBox.innerHTML = html;
+        filmButton();
+    }
+    function filmButton() {
+        if (cam) return;
+        var full = state.videos.length >= maxVideos;
+        filmBtn.disabled = full || sending || !!rec;
+        filmBtn.innerHTML = icon('camera-video-fill') + (full ? (maxVideos === 1 ? ' 1 video (the most)' : ' ' + maxVideos + ' videos (the most)') : ' Record a video');
+    }
+    function videoType() {
+        // VP8 is the lightest for a phone to record; an iPhone records MP4.
+        var types = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4;codecs=avc1,mp4a', 'video/mp4'];
+        if (!MediaRecorder.isTypeSupported) return '';
+        for (var i = 0; i < types.length; i++) if (MediaRecorder.isTypeSupported(types[i])) return types[i];
+        return '';
+    }
+    // A still picture from the camera (longest side 320 px), for lists and as the player's picture. Never fails: null.
+    function grabStill() {
+        try {
+            var w = camView.videoWidth, h = camView.videoHeight;
+            if (!w || !h) return Promise.resolve(null);
+            var scale = Math.min(1, THUMB_EDGE / Math.max(w, h));
+            var c = document.createElement('canvas');
+            c.width = Math.round(w * scale);
+            c.height = Math.round(h * scale);
+            c.getContext('2d').drawImage(camView, 0, 0, c.width, c.height);
+            return toBlob(c, THUMB_QUALITY).then(function (b) { return b || null; }, function () { return null; });
+        } catch (e) { return Promise.resolve(null); }
+    }
+    function cameraLook(recording) {
+        filmBtn.classList.remove('btn-outline-secondary');
+        filmBtn.classList.add('btn-danger');
+        filmBtn.innerHTML = recording ? icon('stop-fill') + ' Stop' : icon('camera-video-fill') + ' Start';
+        filmCancel.hidden = recording;
+        filmTime.hidden = !recording;
+    }
+    function closeCamera(cur) {
+        if (cur) stopStream(cur.stream);
+        try { camView.pause(); } catch (e) { }
+        camView.srcObject = null;
+        camBox.hidden = true;
+        filmCancel.hidden = true;
+        filmTime.hidden = true;
+        filmBtn.classList.remove('btn-danger');
+        filmBtn.classList.add('btn-outline-secondary');
+        if (cam === cur) cam = null;
+        updateSend();
+        filmButton();
+        voiceButton();
+    }
+    function openCamera() {
+        videoMessage('');
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+            videoMessage('This browser cannot record a video. Take photos instead.', true);
+            return;
+        }
+        if (state.videos.length >= maxVideos || rec || cam) return;
+        filmBtn.disabled = true;
+        var picture = { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } };
+        var noSound = false;
+        navigator.mediaDevices.getUserMedia({ video: picture, audio: { echoCancellation: true, noiseSuppression: true } }).catch(function () {
+            // No microphone (or it is not allowed): a video without sound is still a video.
+            return navigator.mediaDevices.getUserMedia({ video: picture }).then(function (stream) { noSound = true; return stream; });
+        }).then(function (stream) {
+            if (sending || rec || state.videos.length >= maxVideos) { stopStream(stream); filmButton(); return; }
+            cam = { stream: stream, recorder: null, chunks: [], start: 0, timer: null, thumb: null };
+            camView.srcObject = stream;
+            var playing = camView.play();
+            if (playing && playing.catch) playing.catch(function () { });
+            camBox.hidden = false;
+            filmBtn.disabled = false;
+            cameraLook(false);
+            updateSend();
+            voiceButton();
+            videoMessage(noSound ? 'No microphone: the video is recorded without sound. Point the camera, then tap Start.' : 'Point the camera, then tap Start.');
+        }, function (err) {
+            filmBtn.disabled = false;
+            filmButton();
+            videoMessage(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
+                ? 'The camera is not allowed. Allow the camera and microphone for this site in the browser settings, then try again.'
+                : 'The camera cannot be used now. Try again, or take photos instead.', true);
+        });
+    }
+    function showFilmTime() {
+        if (!cam || !cam.recorder) return;
+        var secs = Math.min(maxFilmSecs, Math.floor((Date.now() - cam.start) / 1000));
+        filmTime.textContent = '● ' + clock(secs) + ' / ' + clock(maxFilmSecs);
+        if (Date.now() - cam.start >= maxFilmSecs * 1000) stopFilming();
+    }
+    function startFilming() {
+        var cur = cam;
+        if (!cur || cur.recorder) return;
+        var type = videoType(), recorder = null, opts = { videoBitsPerSecond: 1000000, audioBitsPerSecond: 64000 };
+        if (type) opts.mimeType = type;
+        try {
+            recorder = new MediaRecorder(cur.stream, opts);
+        } catch (e) {
+            try { recorder = new MediaRecorder(cur.stream); } catch (e2) { recorder = null; }
+        }
+        if (!recorder) {
+            closeCamera(cur);
+            videoMessage('This phone cannot record a video here. Take photos instead.', true);
+            return;
+        }
+        cur.recorder = recorder;
+        cur.start = Date.now();
+        recorder.ondataavailable = function (e) { if (e.data && e.data.size) cur.chunks.push(e.data); };
+        recorder.onstop = function () { finishFilming(cur); };
+        recorder.start(1000);
+        cur.timer = setInterval(showFilmTime, 250);
+        cameraLook(true);
+        videoMessage('');
+        showFilmTime();
+        // The still picture: a moment after the start, when the camera has settled.
+        setTimeout(function () {
+            if (cam === cur && !cur.done && !cur.thumb) grabStill().then(function (b) { if (b && !cur.thumb) cur.thumb = b; });
+        }, 800);
+    }
+    function stopFilming() {
+        if (!cam || !cam.recorder || cam.stopping) return;
+        cam.stopping = true;
+        clearInterval(cam.timer);
+        try { cam.recorder.stop(); } catch (e) { finishFilming(cam); }
+    }
+    function finishFilming(cur) {
+        if (cur.done) return;
+        cur.done = true;
+        clearInterval(cur.timer);
+        var secs = Math.max(1, Math.min(maxFilmSecs, Math.round((Date.now() - cur.start) / 1000)));
+        var type = cur.recorder.mimeType || (cur.chunks[0] && cur.chunks[0].type) || 'video/webm';
+        var video = new Blob(cur.chunks, { type: type });
+        (cur.thumb ? Promise.resolve(cur.thumb) : grabStill()).then(function (thumb) {
+            closeCamera(cur);
+            if (video.size === 0) videoMessage('Nothing was recorded. Try again.', true);
+            else if (video.size > maxFilmBytes) videoMessage('This video is too big to send (' + megabytes(video.size) + ' MB). Record a shorter one.', true);
+            else if (state.videos.length < maxVideos) state.videos.push({ id: nextId++, video: video, type: type, secs: secs, thumb: thumb || null });
+            renderVideos();
+            save();
+        });
+    }
+    filmBtn.addEventListener('click', function () {
+        if (sending) return;
+        if (!cam) openCamera();
+        else if (!cam.recorder) startFilming();
+        else stopFilming();
+    });
+    filmCancel.addEventListener('click', function () {
+        if (cam && !cam.recorder) { closeCamera(cam); videoMessage(''); }
+    });
+    // The phone locks or the driver opens another app: keep what was filmed so far; an open camera just closes.
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden || !cam) return;
+        if (cam.recorder) stopFilming(); else closeCamera(cam);
+    });
+    videosBox.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-drop-video]');
+        if (!b || sending) return;
+        var id = parseInt(b.getAttribute('data-drop-video'), 10);
+        state.videos = state.videos.filter(function (v) {
+            if (v.id === id) { if (v.url) URL.revokeObjectURL(v.url); if (v.thumbUrl) URL.revokeObjectURL(v.thumbUrl); }
+            return v.id !== id;
+        });
+        renderVideos();
+        save();
+    });
+
     // ---------- Draft ----------
     var saveTimer = null;
     function snapshot() {
@@ -277,7 +480,8 @@
             driverId: driverBox && driverBox.value ? parseInt(driverBox.value, 10) : null,
             captureId: capture ? parseInt(capture.value, 10) : null,
             photos: state.photos.map(function (p) { return { stepId: p.stepId, photo: p.photo, thumb: p.thumb }; }),
-            voices: state.voices.map(function (v) { return { audio: v.audio, type: v.type, secs: v.secs }; })
+            voices: state.voices.map(function (v) { return { audio: v.audio, type: v.type, secs: v.secs }; }),
+            videos: state.videos.map(function (v) { return { video: v.video, type: v.type, secs: v.secs, thumb: v.thumb }; })
         };
     }
     function save() {
@@ -294,6 +498,8 @@
         state.photos = (d.photos || []).map(function (p) { return { id: nextId++, stepId: p.stepId, photo: p.photo, thumb: p.thumb }; });
         state.voices = (d.voices || []).filter(function (v) { return v && v.audio; }).slice(0, maxVoices)
             .map(function (v) { return { id: nextId++, audio: v.audio, type: v.type, secs: v.secs || 1 }; });
+        state.videos = (d.videos || []).filter(function (v) { return v && v.video; }).slice(0, maxVideos)
+            .map(function (v) { return { id: nextId++, video: v.video, type: v.type, secs: v.secs || 1, thumb: v.thumb || null }; });
         draftBox.hidden = false;
     }
     $('noteFresh').addEventListener('click', function () {
@@ -320,9 +526,12 @@
     function showError(message) { error.textContent = message; error.hidden = !message; }
 
     sendBtn.addEventListener('click', function () {
-        if (sending || rec) return;
+        if (sending || rec || cam) return;
         var item = snapshot();
-        if (!item.text.trim() && item.photos.length === 0 && item.voices.length === 0) { showError('Write something or add a photo or a voice note.'); return; }
+        if (!item.text.trim() && item.photos.length === 0 && item.voices.length === 0 && item.videos.length === 0) {
+            showError('Write something or add a photo, a voice note or a video.');
+            return;
+        }
         showError('');
         item.text = item.text.trim();
         // Photos for steps first, in the plan's order; the server keeps that order too.
@@ -330,6 +539,7 @@
         sending = true;
         sendBtn.disabled = true;
         recBtn.disabled = true;
+        filmBtn.disabled = true;
 
         if (driver) {
             TLNotes.add(item)
@@ -347,14 +557,16 @@
                 sendBtn.disabled = false;
                 sendBtn.textContent = 'Send note';
                 renderVoices();
+                renderVideos();
                 showError(e.message);
             });
     });
 
     // ---------- Start ----------
     TLNotes.loadDraft(mode).then(function (d) {
-        if (d && ((d.text && d.text.trim()) || (d.photos && d.photos.length) || (d.voices && d.voices.length) || d.categoryId)) restore(d);
+        if (d && ((d.text && d.text.trim()) || (d.photos && d.photos.length) || (d.voices && d.voices.length) || (d.videos && d.videos.length) || d.categoryId)) restore(d);
         render();
         renderVoices();
-    }, function () { render(); renderVoices(); });
+        renderVideos();
+    }, function () { render(); renderVoices(); renderVideos(); });
 })();

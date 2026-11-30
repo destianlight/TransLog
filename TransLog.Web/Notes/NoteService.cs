@@ -15,12 +15,16 @@ public sealed record NotePhotoUpload(byte[] Photo, byte[]? Thumb, int? StepId);
 /// <summary>Part 9c: one voice note as it arrives: the recording and its length in seconds as the phone measured it.</summary>
 public sealed record NoteVoiceUpload(byte[] Audio, int? Seconds);
 
+/// <summary>Part 9d: one video as it arrives: the recording, its length in seconds and a still picture from it (JPEG, may be missing).</summary>
+public sealed record NoteVideoUpload(byte[] Video, int? Seconds, byte[]? Thumb);
+
 /// <summary>
 /// Part 9a: one note as it arrives from the driver's phone (page-note-queue.js) or the office page, in one multipart post:
 /// fields <c>clientKey</c>, <c>createdAt</c> and <c>locAt</c> (milliseconds since 1970, UTC), <c>categoryId</c>, <c>text</c>,
 /// <c>vehicleId</c>, <c>driverId</c> (office), <c>captureId</c>, <c>lat</c>, <c>lng</c>, <c>acc</c>; files <c>photo_0</c> …
 /// with <c>thumb_0</c> … and fields <c>step_0</c> …; Part 9c: files <c>voice_0</c> … <c>voice_2</c> with fields
-/// <c>voiceSecs_0</c> …. Numbers use "." (invariant culture).
+/// <c>voiceSecs_0</c> …; Part 9d: file <c>video_0</c> with field <c>videoSecs_0</c> and still picture <c>videoThumb_0</c>.
+/// Numbers use "." (invariant culture).
 /// </summary>
 public sealed record NoteUpload
 {
@@ -53,6 +57,12 @@ public sealed record NoteUpload
 
     /// <summary>Part 9c: voice notes too big to keep (skipped; the note is kept).</summary>
     public int SkippedVoices { get; init; }
+
+    /// <summary>Part 9d.</summary>
+    public List<NoteVideoUpload> Videos { get; init; } = new();
+
+    /// <summary>Part 9d: videos too big to keep (skipped; the note is kept).</summary>
+    public int SkippedVideos { get; init; }
 
     /// <summary>Reads the form. Returns an error only when the request itself is unusable (no key, a file far too big).</summary>
     public static async Task<(NoteUpload? Upload, string? Error)> ReadAsync(HttpRequest request)
@@ -95,6 +105,27 @@ public sealed record NoteUpload
             voices.Add(new NoteVoiceUpload(await ReadAllAsync(file), Int(form["voiceSecs_" + index])));
         }
 
+        // Part 9d: the video. One that is too big is skipped, never the note.
+        var videos = new List<NoteVideoUpload>();
+        var skippedVideos = 0;
+        for (var i = 0; i < NoteRules.MaxVideos; i++)
+        {
+            var index = i.ToString(CultureInfo.InvariantCulture);
+            var file = form.Files["video_" + index];
+            if (file is null || file.Length == 0)
+                continue;
+            if (file.Length > NoteRules.MaxVideoBytes)
+            {
+                skippedVideos++;
+                continue;
+            }
+            byte[]? still = null;
+            var stillFile = form.Files["videoThumb_" + index];
+            if (stillFile is { Length: > 0 } && stillFile.Length <= NoteRules.MaxThumbBytes)
+                still = await ReadAllAsync(stillFile);
+            videos.Add(new NoteVideoUpload(await ReadAllAsync(file), Int(form["videoSecs_" + index]), still));
+        }
+
         decimal? lat = Dec(form["lat"]), lng = Dec(form["lng"]);
         if (lat is null || lng is null || lat < -90m || lat > 90m || lng < -180m || lng > 180m)
             lat = lng = null;
@@ -120,6 +151,8 @@ public sealed record NoteUpload
             Photos = photos,
             Voices = voices,
             SkippedVoices = skippedVoices,
+            Videos = videos,
+            SkippedVideos = skippedVideos,
         }, null);
     }
 
@@ -151,10 +184,14 @@ public sealed record NoteSaveResult(bool Ok, int? NoteId = null, bool Duplicate 
 
 /// <summary>A note in a list (office Notes, My notes, the notes box on a vehicle, driver or slip page).</summary>
 public sealed record NoteRow(int Id, DateTime CreatedAt, string? Category, string? Preview, string? Vehicle, string? Driver,
-    int? CaptureId, string By, bool Viewed, bool Removed, bool HasLocation, List<int> PhotoIds, int AiRemarks = 0, int Voices = 0);
+    int? CaptureId, string By, bool Viewed, bool Removed, bool HasLocation, List<int> PhotoIds, int AiRemarks = 0, int Voices = 0,
+    int Videos = 0, int? VideoThumbId = null);
 
 /// <summary>Part 9c: a voice note on the note page ("Voice note 2 · 0:45").</summary>
 public sealed record NoteVoiceView(int Id, int Number, int? Seconds, string ContentType);
+
+/// <summary>Part 9d: a video on the note page ("Video · 0:24"), with its still picture when the phone made one.</summary>
+public sealed record NoteVideoView(int Id, int Number, int? Seconds, string ContentType, bool HasThumb);
 
 /// <summary>A photo on the note page. Part 9b: the AI check (null = nothing checked) and, for a free photo, the step it looks like.</summary>
 /// <param name="AskStep">Part 9b2 (driver): "This looks like <AskStep>. Is it?".</param>
@@ -325,6 +362,40 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
                 Bytes = voice.Audio.Length,
                 DurationSeconds = NoteRules.VoiceSeconds(voice.Seconds),
                 Sha256 = Convert.ToHexStringLower(SHA256.HashData(voice.Audio)),
+            });
+        }
+
+        // Part 9d: the video (never checked by the AI). The file type comes from the recording; the still picture is kept
+        // only when it is a real JPEG.
+        skipped += upload.SkippedVideos;
+        foreach (var film in upload.Videos.Take(NoteRules.MaxVideos))
+        {
+            if (NoteRules.VideoFormat(film.Video) is not { } format)
+            {
+                skipped++;
+                continue;
+            }
+            var name = Guid.NewGuid().ToString("N");
+            var path = $"{folder}/{name}{format.Extension}";
+            var still = film.Thumb is { } st && JpegInfo.Read(st) is not null ? st : null;
+            var stillPath = still is null ? null : $"{folder}/{name}-t.jpg";
+            await files.SaveAsync(path, film.Video);
+            written.Add(path);
+            if (stillPath is not null)
+            {
+                await files.SaveAsync(stillPath, still!);
+                written.Add(stillPath);
+            }
+            note.Attachments.Add(new NoteAttachment
+            {
+                CompanyId = companyId,
+                Kind = NoteAttachmentKind.Video,
+                FilePath = path,
+                ThumbPath = stillPath,
+                ContentType = format.ContentType,
+                Bytes = film.Video.Length,
+                DurationSeconds = NoteRules.VideoSeconds(film.Seconds),
+                Sha256 = Convert.ToHexStringLower(SHA256.HashData(film.Video)),
             });
         }
 
@@ -521,13 +592,16 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
             HasLocation = n.Latitude != null,
             PhotoIds = n.Attachments.Where(a => a.Kind == NoteAttachmentKind.Photo).OrderBy(a => a.SortOrder).Select(a => a.Id).ToList(),
             Voices = n.Attachments.Count(a => a.Kind == NoteAttachmentKind.Voice),
+            Videos = n.Attachments.Count(a => a.Kind == NoteAttachmentKind.Video),
+            VideoThumbId = n.Attachments.Where(a => a.Kind == NoteAttachmentKind.Video && a.ThumbPath != null).OrderBy(a => a.SortOrder).Select(a => (int?)a.Id).FirstOrDefault(),
             // Part 9b2: as NoteCheckRules.CountsAsRemark (a No, or a Confirmed retake, settles it).
             Remarks = n.Attachments.Count(a => (a.AiResult == NoteCheckResult.NotConfirmed || a.AiResult == NoteCheckResult.Unsure)
                 && a.DriverAnswer != NoteDriverAnswer.No
                 && !n.Attachments.Any(r => r.RetakeOfId == a.Id && r.AiResult == NoteCheckResult.Confirmed)),
         }).ToListAsync();
         return raw.Select(r => new NoteRow(r.Id, r.CreatedAt, r.Category, NoteRules.Preview(r.Text), r.Vehicle, r.Driver, r.CaptureId,
-            NoteRules.By(r.Author, r.ByDriver), r.Viewed, r.Removed, r.HasLocation, r.PhotoIds, r.Remarks, r.Voices)).ToList();
+            NoteRules.By(r.Author, r.ByDriver), r.Viewed, r.Removed, r.HasLocation, r.PhotoIds, r.Remarks, r.Voices,
+            r.Videos, r.VideoThumbId)).ToList();
     }
 
     /// <summary>Active vehicles for the note form (the chosen one stays in the list even when switched off).</summary>
@@ -579,9 +653,11 @@ public class NoteService(AppDbContext db, IFileStore files, AuditLogger audit, C
         var photos = all.OrderBy(a => a.SortOrder).Select(a => PhotoView(a, all, note, forDriver && open)).ToList();
         var voices = note.Attachments.Where(a => a.Kind == NoteAttachmentKind.Voice).OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
             .Select((a, i) => new NoteVoiceView(a.Id, i + 1, a.DurationSeconds, a.ContentType)).ToList();
+        var videos = note.Attachments.Where(a => a.Kind == NoteAttachmentKind.Video).OrderBy(a => a.SortOrder).ThenBy(a => a.Id)
+            .Select((a, i) => new NoteVideoView(a.Id, i + 1, a.DurationSeconds, a.ContentType, a.ThumbPath is not null)).ToList();
         return new NoteDetail(note, note.Category?.Name, note.Vehicle?.RegistrationNo, note.Driver?.FullName,
             NoteRules.By(Name(note.CreatedByUserId), note.ByDriver), Name(note.ViewedByUserId), Name(note.RemovedByUserId),
-            photos, forDriver, voices);
+            photos, forDriver, voices, videos);
     }
 
     /// <summary>One photo as shown: the AI check, and (Part 9b2) the driver's question, answer and retake.</summary>

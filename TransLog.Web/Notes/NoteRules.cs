@@ -28,13 +28,13 @@ public static partial class NoteRules
 
     public const int MaxThumbBytes = 512 * 1024;
 
-    /// <summary>The whole note in one request (10 photos with previews fit easily; IIS refuses more than about 28 MB).</summary>
+    /// <summary>The whole note in one request (10 photos with previews, 3 voice notes and a video fit; IIS refuses more than about 28 MB).</summary>
     public const int MaxRequestBytes = 28 * 1024 * 1024;
 
     /// <summary>Every company starts with these (no plan).</summary>
     public static readonly string[] Defaults = { "General", "Damage", "Breakdown" };
 
-    public const string EmptyNote = "Write something or add a photo or a voice note.";
+    public const string EmptyNote = "Write something or add a photo, a voice note or a video.";
 
     // ---- Part 9c: voice notes ----
 
@@ -63,6 +63,39 @@ public static partial class NoteRules
             return ("audio/mp4", ".m4a");
         return null;
     }
+
+    // ---- Part 9d: video notes ----
+
+    /// <summary>Videos per note.</summary>
+    public const int MaxVideos = 1;
+
+    /// <summary>The phone stops a video at 30 seconds.</summary>
+    public const int MaxVideoSeconds = 30;
+
+    /// <summary>
+    /// The phone records about 720p at about 1 Mbit/s, so 30 seconds is about 4 MB. Some phones go over the bit rate they
+    /// were asked for; the server takes up to this (the phone refuses a bigger one before it is sent).
+    /// </summary>
+    public const int MaxVideoBytes = 8 * 1024 * 1024;
+
+    /// <summary>
+    /// What a video is, from its first bytes (the phone's word is not trusted): WebM (Android Chrome, Firefox, PC Chrome
+    /// and Edge) or MP4 (iPhone Safari). Null = not a video TransLog keeps.
+    /// </summary>
+    public static (string ContentType, string Extension)? VideoFormat(byte[]? bytes)
+    {
+        if (bytes is null || bytes.Length < 12)
+            return null;
+        if (bytes[0] == 0x1A && bytes[1] == 0x45 && bytes[2] == 0xDF && bytes[3] == 0xA3)
+            return ("video/webm", ".webm");
+        if (bytes[4] == (byte)'f' && bytes[5] == (byte)'t' && bytes[6] == (byte)'y' && bytes[7] == (byte)'p')
+            return ("video/mp4", ".mp4");
+        return null;
+    }
+
+    /// <summary>The video's length as the phone measured it, kept within 1 and 30 seconds; null when the phone did not say.</summary>
+    public static int? VideoSeconds(int? phoneSaid) =>
+        phoneSaid is int s && s > 0 ? Math.Min(s, MaxVideoSeconds) : null;
 
     /// <summary>The length the phone measured, kept within 1 second and 2 minutes; null when the phone did not say.</summary>
     public static int? VoiceSeconds(int? phoneSaid) =>

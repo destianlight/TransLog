@@ -4,7 +4,8 @@
 // note sent twice is stored once. Also keeps the draft of the note being written (photos included), so a note survives
 // the phone closing the browser while its camera is open.
 //
-// Pages listen for the "tlnotes" event (detail: { count, items }). Part 9c: voice notes travel with the note.
+// Pages listen for the "tlnotes" event (detail: { count, items }). Part 9c: voice notes travel with the note;
+// Part 9d: so does the video (with its still picture).
 (function () {
     'use strict';
 
@@ -92,6 +93,13 @@
             var ext = t.indexOf('mp4') >= 0 ? 'm4a' : (t.indexOf('ogg') >= 0 ? 'ogg' : 'webm');
             fd.append('voice_' + i, v.audio, 'voice.' + ext);
             fd.append('voiceSecs_' + i, String(Math.round(v.secs || 0)));
+        });
+        // Part 9d: the video, its length and its still picture (the server reads the file type from the recording).
+        (item.videos || []).forEach(function (v, i) {
+            var t = v.type || (v.video && v.video.type) || '';
+            fd.append('video_' + i, v.video, t.indexOf('mp4') >= 0 ? 'video.mp4' : 'video.webm');
+            fd.append('videoSecs_' + i, String(Math.round(v.secs || 0)));
+            if (v.thumb) fd.append('videoThumb_' + i, v.thumb, 'video-thumb.jpg');
         });
         return fd;
     }

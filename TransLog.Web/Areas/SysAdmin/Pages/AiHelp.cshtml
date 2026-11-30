@@ -345,13 +345,15 @@ Answer in json exactly in this shape …
             <li><strong>Take it again (Part 9b2):</strong> a photo in a step that is Not confirmed or Unsure offers "Take it again?" once (never forced). The new photo is added to the note as another photo ("Again: <em>step</em>"), the old one keeps its step, and the new one is checked against the same step (one more call). When it is Confirmed, the old photo no longer counts under AI remarks.</li>
             <li>Cost (about R0.01 per photo) is stored on each photo and shown only here: <a href="/sysadmin/aireads#notechecks">AI reads › Note photos</a>. Never on company pages.</li>
             <li><strong>Voice notes (Part 9c):</strong> drivers and the office can record up to 3 voice notes of up to 2 minutes on a note. They are only played back; the AI never hears them (no cost).</li>
+            <li><strong>Video (Part 9d):</strong> drivers and the office can record one video of up to 30 seconds (about 720p, about 4 MB, with sound) on a note. It is only played back; the AI never sees it (no cost).</li>
         </ul>
 
         <h2 id="later" class="h4 mt-5">21. What comes later</h2>
         <ul class="small">
             <li>Companies cannot make their own slip types. When a company needs another kind of slip, a SysAdmin adds it here (AI prompts › New type, scope Selected companies). Check rules per company come later.</li>
             <li><strong>Later:</strong> vehicle and driver fields (a printed trailer plate or driver name matched to the fleet), check rules per company or per type.</li>
-            <li><strong>9d</strong> video notes. Writing out what was said in a voice note would need a second AI provider (DeepSeek cannot hear audio).</li>
+            <li><strong>Voice note transcripts (parked):</strong> DeepSeek does have speech to text, but of the South African languages it understands only English, and it takes only WAV or Ogg Opus, so phone recordings (WebM on Android, MP4 on an iPhone) would first have to be converted on the server. Parked for later, possibly for the office only.</li>
+            <li><strong>9e</strong> notes as a workflow: each step of a category says what to take (a photo, a voice note, a video or the location) and whether it is needed, instead of the AI working out which step a free photo belongs to.</li>
         </ul>
     </div>
 </section>

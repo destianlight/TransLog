@@ -4,7 +4,8 @@
 @* Part 9a: a note as shown on its page, for the driver (his own notes) and the office. Part 9b: the AI check under each
    photo (badge and reason; "Looks like …" for a free photo the AI matched to a step). Part 9b2: the driver's question
    "This looks like <step>. Is it?" and "Take it again?" (page-note-answer.js), and both sides see his answer and retake.
-   Part 9c: voice notes, played in the browser (the file address allows playing from any point). *@
+   Part 9c: voice notes, played in the browser (the file address allows playing from any point). Part 9d: the video,
+   played in the page with its still picture. *@
 @{
     var n = Model.Note;
     var inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -61,6 +62,23 @@
                 <div data-note-voice="@v.Id">
                     <div class="small text-body-secondary mb-1">@("Voice note " + v.Number + (v.Seconds is int secs ? " · " + NoteRules.Duration(secs) : ""))</div>
                     <audio controls preload="metadata" class="w-100" src="@("/files/note/" + v.Id)"></audio>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@if (Model.Videos.Count > 0)
+{
+    <div class="tl-card p-3 mb-3" data-note-videos="@Model.Videos.Count">
+        <div class="fw-semibold mb-2">@Icons.Svg("camera-video-fill") Video</div>
+        <div class="d-flex flex-column gap-3">
+            @foreach (var film in Model.Videos)
+            {
+                <div data-note-video="@film.Id">
+                    <div class="small text-body-secondary mb-1">@((Model.Videos.Count > 1 ? "Video " + film.Number : "Video") + (film.Seconds is int secs ? " · " + NoteRules.Duration(secs) : ""))</div>
+                    <video controls playsinline preload="metadata" class="w-100 rounded bg-black tl-note-video" src="@("/files/note/" + film.Id)"
+                           poster='@(film.HasThumb ? "/files/note/" + film.Id + "/thumb" : null)'></video>
                 </div>
             }
         </div>
