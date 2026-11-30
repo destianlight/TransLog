@@ -1,11 +1,75 @@
 name: Test
 
+# Part 9e (30 Nov 2026): the tests run in groups, side by side, each with its own SQL Server.
+# Run workflow > "group": all (every group at once), one group, or "part" with a part name (for example Part9e).
+# The log only shows failed tests; each job's Summary lists them at the top.
+# Add migration starts this with the default (all).
+
 on:
   workflow_dispatch:
+    inputs:
+      group:
+        description: Which tests
+        type: choice
+        default: all
+        options:
+          - all
+          - notes
+          - slips-ai
+          - fleet-login
+          - review-reports
+          - other
+          - part
+      part:
+        description: 'Only when group = part: the part, for example Part9e'
+        required: false
+        default: ''
 
 jobs:
-  test:
+  plan:
     runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.pick.outputs.groups }}
+    steps:
+      - id: pick
+        shell: python
+        env:
+          GROUP: ${{ inputs.group || 'all' }}
+          PART: ${{ inputs.part }}
+        run: |
+          import json, os, re
+          # A test class belongs to a group by its name. New classes that fit no group run in "other".
+          notes = "FullyQualifiedName~.Part9|FullyQualifiedName~.Note"
+          slips = ("FullyQualifiedName~.Part3|FullyQualifiedName~.Part5|FullyQualifiedName~.Capture|FullyQualifiedName~.Ai"
+                   "|FullyQualifiedName~.Check|FullyQualifiedName~.ExchangeRate|FullyQualifiedName~.Number|FullyQualifiedName~.PriceCheck"
+                   "|FullyQualifiedName~.Prompt|FullyQualifiedName~.ReadAgain|FullyQualifiedName~.Vision")
+          fleet = ("FullyQualifiedName~.Part1Tests|FullyQualifiedName~.Part2Tests|FullyQualifiedName~.Part4|FullyQualifiedName~.Login"
+                   "|FullyQualifiedName~.Fleet|FullyQualifiedName~.DriverPhoto|FullyQualifiedName~.VehicleName|FullyQualifiedName~.JpegInfo")
+          review = ("FullyQualifiedName~.Part6|FullyQualifiedName~.Part7|FullyQualifiedName~.Part8|FullyQualifiedName~.Review"
+                    "|FullyQualifiedName~.Dashboard|FullyQualifiedName~.FuelCalc|FullyQualifiedName~.SpendCalc|FullyQualifiedName~.SystemInfo")
+          named = {"notes": notes, "slips-ai": slips, "fleet-login": fleet, "review-reports": review}
+          everything = "|".join(named.values()).split("|")
+          named["other"] = "&".join(x.replace("~", "!~") for x in everything)
+          group, part = os.environ["GROUP"], os.environ["PART"].strip()
+          if group == "part":
+              if not re.fullmatch(r"[A-Za-z0-9]+", part):
+                  raise SystemExit("::error::Type a part, for example Part9e.")
+              groups = [{"name": part, "filter": "FullyQualifiedName~." + part}]
+          elif group == "all":
+              groups = [{"name": k, "filter": v} for k, v in named.items()]
+          else:
+              groups = [{"name": group, "filter": named[group]}]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("groups=" + json.dumps(groups) + "\n")
+
+  test:
+    needs: plan
+    name: test (${{ matrix.group.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
 
     services:
       sql:
@@ -36,7 +100,38 @@ jobs:
           echo "::error::SQL Server did not start."; exit 1
 
       - name: Test
-        run: dotnet test TransLog.slnx --configuration Release --logger "console;verbosity=normal"
+        run: >
+          dotnet test TransLog.slnx --configuration Release
+          --filter "${{ matrix.group.filter }}"
+          --logger "console;verbosity=minimal"
+          --logger "trx;LogFileName=results.trx"
+          --results-directory TestResults
         env:
           TEST_SQL_SERVER: localhost,1433
           TEST_SQL_PASSWORD: Test-Passw0rd!
+
+      - name: Failed tests
+        if: always()
+        shell: python
+        run: |
+          import glob, os, xml.etree.ElementTree as ET
+          ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+          passed = failed = 0
+          lines = []
+          for path in glob.glob("TestResults/**/*.trx", recursive=True):
+              for r in ET.parse(path).getroot().iterfind(".//t:UnitTestResult", ns):
+                  if r.get("outcome") == "Passed":
+                      passed += 1
+                  elif r.get("outcome") == "Failed":
+                      failed += 1
+                      msg = r.find(".//t:Message", ns)
+                      text = (msg.text or "").strip().splitlines()[:6] if msg is not None else []
+                      lines.append("### " + r.get("testName") + "\n```\n" + "\n".join(text) + "\n```")
+          head = "## ${{ matrix.group.name }}: " + str(passed) + " passed, " + str(failed) + " failed\n"
+          if passed + failed == 0:
+              head += "\nNo test results (the build may have failed: see the Test step).\n"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(head + "\n" + "\n\n".join(lines) + "\n")
+          print(head)
+          for l in lines:
+              print(l)
