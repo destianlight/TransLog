@@ -206,6 +206,7 @@ builder.Services.AddHttpClient(TransLog.Web.Places.AddressOptions.HttpName, c =>
 builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.GeoAddressLookup>();
 builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.NominatimLookup>();
 builder.Services.AddSingleton<TransLog.Web.Places.IAddressLookup, TransLog.Web.Places.GeoapifyLookup>();
+builder.Services.AddSingleton<TransLog.Web.Places.GeoNearbyLookup>(); // Geo /nearby: fuel stations, toll plazas, tyre shops, repairers, truck stops (SysAdmin > Addresses)
 builder.Services.AddSingleton<TransLog.Web.Places.AddressQueue>(); // Part 9g fix 1: slips and notes wake the address worker
 builder.Services.AddSingleton<TransLog.Web.Places.AddressSkipper>();
 builder.Services.AddScoped<TransLog.Web.Places.AddressResolver>();

@@ -55,11 +55,28 @@
                 <input id="Point" name="Point" value="@Model.Point" class="form-control" inputmode="decimal" placeholder="-22.894700, 30.530412" />
                 <button type="submit" class="btn btn-primary">Try</button>
             </div>
+            <div class="row g-2 mt-1">
+                <div class="col-7">
+                    <label for="Kind" class="form-label small mb-1">Also look for near it</label>
+                    <select id="Kind" name="Kind" class="form-select form-select-sm">
+                        <option value="none" selected="@(Model.Kind == "none")">Nothing</option>
+                        <option value="fuel" selected="@(Model.Kind == "fuel")">Fuel stations</option>
+                        <option value="toll" selected="@(Model.Kind == "toll")">Toll plazas</option>
+                        <option value="tyres" selected="@(Model.Kind == "tyres")">Tyre shops</option>
+                        <option value="repair" selected="@(Model.Kind == "repair")">Repairers</option>
+                        <option value="truck_stop" selected="@(Model.Kind == "truck_stop")">Truck stops</option>
+                    </select>
+                </div>
+                <div class="col-5">
+                    <label for="Radius" class="form-label small mb-1">Within (m)</label>
+                    <input id="Radius" name="Radius" type="number" min="1" max="50000" value="@Model.Radius" class="form-control form-control-sm" inputmode="numeric" />
+                </div>
+            </div>
             @if (Model.PointError is string error)
             {
                 <div class="small text-danger mt-2" data-point-error>@error</div>
             }
-            <div class="form-text">Latitude, longitude, or paste a Google Maps link. Asks every service that is on; nothing is saved.</div>
+            <div class="form-text">Latitude, longitude, or paste a Google Maps link. Asks every service that is on; nothing is saved. Fuel stations, toll plazas and so on come from TransLog Geo only.</div>
 
             @if (Model.TriedPoint)
             {
@@ -78,6 +95,27 @@
                         @if (t.Address is string address)
                         {
                             <div class="text-break" data-tried-address>@address</div>
+                        }
+                    </div>
+                }
+                @if (Model.Nearby is { } near)
+                {
+                    <div class="border-top pt-2 mt-2 small" data-nearby>
+                        <div class="d-flex justify-content-between gap-2">
+                            <span class="fw-semibold">@("Near the point: " + Model.KindLabel + " (TransLog Geo)")</span>
+                            <span class="text-body-secondary">@(near.Ms > 0 ? near.Ms + " ms" : "")</span>
+                        </div>
+                        <div class="@(near.Ok && near.Items.Count > 0 ? "text-success" : "text-body-secondary")">@near.Message</div>
+                        @foreach (var item in near.Items)
+                        {
+                            var mapUrl = "https://www.google.com/maps?q=" + item.Lat.ToString("0.000000", System.Globalization.CultureInfo.InvariantCulture) + "," + item.Lon.ToString("0.000000", System.Globalization.CultureInfo.InvariantCulture);
+                            <div class="mt-2" data-nearby-item>
+                                <div class="fw-semibold text-break">@item.Name</div>
+                                <div class="text-body-secondary">
+                                    @(item.Metres.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " m away")@(!string.IsNullOrEmpty(item.Brand) && item.Brand != item.Name ? " · " + item.Brand : "")@(item.Kind == "fuel" ? (item.Diesel ? " · diesel recorded" : " · diesel not recorded") : "")
+                                </div>
+                                <a href="@mapUrl" target="_blank" rel="noopener">Open in Google Maps</a>
+                            </div>
                         }
                     </div>
                 }

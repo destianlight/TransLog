@@ -14,7 +14,7 @@ namespace TransLog.Web.Areas.SysAdmin.Pages;
 /// Part 9g: the address services (which are set up, how many addresses are saved and waiting) and "Try a point".
 /// The keys are GitHub secrets (GEO_API_KEY, GEOAPIFY_KEY) written by Deploy; this page never shows them.
 /// </summary>
-public partial class AddressesModel(AppDbContext db, AddressResolver resolver, AddressFiller filler, AddressQueue queue, IOptionsMonitor<AddressOptions> options, AddressSkipper skipper) : PageModel
+public partial class AddressesModel(AppDbContext db, AddressResolver resolver, AddressFiller filler, AddressQueue queue, IOptionsMonitor<AddressOptions> options, AddressSkipper skipper, GeoNearbyLookup nearby) : PageModel
 {
     public record ServiceView(string Name, bool IsOn, string Note);
 
@@ -35,6 +35,27 @@ public partial class AddressesModel(AppDbContext db, AddressResolver resolver, A
     public string? Point { get; set; }
 
     public string? PointError { get; private set; }
+
+    /// <summary>"none", or what to look for near the point: fuel, toll, tyres, repair, truck_stop (TransLog Geo /nearby).</summary>
+    [BindProperty]
+    public string Kind { get; set; } = "fuel";
+
+    /// <summary>Metres around the point for the nearby look-up.</summary>
+    [BindProperty]
+    public int Radius { get; set; } = 2000;
+
+    /// <summary>The nearby result of "Try a point" (null when not asked).</summary>
+    public NearbyAnswer? Nearby { get; private set; }
+
+    public string KindLabel => Kind switch
+    {
+        "fuel" => "fuel stations",
+        "toll" => "toll plazas",
+        "tyres" => "tyre shops",
+        "repair" => "repairers",
+        "truck_stop" => "truck stops",
+        _ => "",
+    };
 
     public List<TryView> Tried { get; private set; } = [];
 
@@ -73,6 +94,12 @@ public partial class AddressesModel(AppDbContext db, AddressResolver resolver, A
             };
             Tried.Add(new TryView(lookup.Name, result, answer.Status == LookupStatus.Found ? answer.Address : null,
                 answer.Status == LookupStatus.Found, answer.Status == LookupStatus.Off ? 0 : watch.ElapsedMilliseconds));
+        }
+        if (Kind != "none")
+        {
+            Kind = GeoNearbyLookup.Kinds.Contains(Kind) ? Kind : "fuel";
+            Radius = Math.Clamp(Radius, 1, 50000);
+            Nearby = await nearby.FindAsync(lat, lon, Kind, Radius, 5, ct);
         }
         await LoadAsync();
         return Page();
