@@ -98,24 +98,32 @@
                         }
                     </div>
                 }
-                @if (Model.Nearby is { } near)
+                @foreach (var near in Model.Nearby)
                 {
-                    <div class="border-top pt-2 mt-2 small" data-nearby>
+                    <div class="border-top pt-2 mt-2 small" data-nearby="@near.Service">
                         <div class="d-flex justify-content-between gap-2">
-                            <span class="fw-semibold">@("Near the point: " + Model.KindLabel + " (TransLog Geo)")</span>
-                            <span class="text-body-secondary">@(near.Ms > 0 ? near.Ms + " ms" : "")</span>
+                            <span class="fw-semibold">@("Near the point: " + Model.KindLabel + " (" + near.Service + ")")</span>
+                            <span class="text-body-secondary">@(near.Answer.Ms > 0 ? near.Answer.Ms + " ms" : "")</span>
                         </div>
-                        <div class="@(near.Ok && near.Items.Count > 0 ? "text-success" : "text-body-secondary")">@near.Message</div>
-                        @foreach (var item in near.Items)
+                        <div class="@(near.Answer.Ok && near.Answer.Items.Count > 0 ? "text-success" : "text-body-secondary")">@near.Answer.Message</div>
+                        @foreach (var item in near.Answer.Items)
                         {
                             var mapUrl = "https://www.google.com/maps?q=" + item.Lat.ToString("0.000000", System.Globalization.CultureInfo.InvariantCulture) + "," + item.Lon.ToString("0.000000", System.Globalization.CultureInfo.InvariantCulture);
                             <div class="mt-2" data-nearby-item>
                                 <div class="fw-semibold text-break">@item.Name</div>
                                 <div class="text-body-secondary">
-                                    @(item.Metres.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " m away")@(!string.IsNullOrEmpty(item.Brand) && item.Brand != item.Name ? " · " + item.Brand : "")@(item.Kind == "fuel" ? (item.Diesel ? " · diesel recorded" : " · diesel not recorded") : "")
+                                    @(item.Metres.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " m away")@(!string.IsNullOrEmpty(item.Brand) && item.Brand != item.Name ? " · " + item.Brand : "")@(item.Kind == "fuel" && near.Service == "TransLog Geo" ? (item.Diesel ? " · diesel recorded" : " · diesel not recorded") : "")
                                 </div>
+                                @if (!string.IsNullOrEmpty(item.Note))
+                                {
+                                    <div class="text-body-secondary text-break">@item.Note</div>
+                                }
                                 <a href="@mapUrl" target="_blank" rel="noopener">Open in Google Maps</a>
                             </div>
+                        }
+                        @if (near.Credit is string credit && near.Answer.Items.Count > 0)
+                        {
+                            <div class="tl-osm text-body-secondary mt-2">@credit</div>
                         }
                     </div>
                 }

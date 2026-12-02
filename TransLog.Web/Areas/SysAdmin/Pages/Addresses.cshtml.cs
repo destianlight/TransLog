@@ -14,7 +14,7 @@ namespace TransLog.Web.Areas.SysAdmin.Pages;
 /// Part 9g: the address services (which are set up, how many addresses are saved and waiting) and "Try a point".
 /// The keys are GitHub secrets (GEO_API_KEY, GEOAPIFY_KEY) written by Deploy; this page never shows them.
 /// </summary>
-public partial class AddressesModel(AppDbContext db, AddressResolver resolver, AddressFiller filler, AddressQueue queue, IOptionsMonitor<AddressOptions> options, AddressSkipper skipper, GeoNearbyLookup nearby) : PageModel
+public partial class AddressesModel(AppDbContext db, AddressResolver resolver, AddressFiller filler, AddressQueue queue, IOptionsMonitor<AddressOptions> options, AddressSkipper skipper, GeoNearbyLookup nearby, GeoapifyNearbyLookup geoapifyNearby) : PageModel
 {
     public record ServiceView(string Name, bool IsOn, string Note);
 
@@ -44,8 +44,10 @@ public partial class AddressesModel(AppDbContext db, AddressResolver resolver, A
     [BindProperty]
     public int Radius { get; set; } = 2000;
 
-    /// <summary>The nearby result of "Try a point" (null when not asked).</summary>
-    public NearbyAnswer? Nearby { get; private set; }
+    public record NearbyView(string Service, string? Credit, NearbyAnswer Answer);
+
+    /// <summary>The nearby results of "Try a point", one per service (empty when not asked).</summary>
+    public List<NearbyView> Nearby { get; private set; } = [];
 
     public string KindLabel => Kind switch
     {
@@ -99,7 +101,8 @@ public partial class AddressesModel(AppDbContext db, AddressResolver resolver, A
         {
             Kind = GeoNearbyLookup.Kinds.Contains(Kind) ? Kind : "fuel";
             Radius = Math.Clamp(Radius, 1, 50000);
-            Nearby = await nearby.FindAsync(lat, lon, Kind, Radius, 5, ct);
+            Nearby.Add(new NearbyView("TransLog Geo", AddressText.Osm, await nearby.FindAsync(lat, lon, Kind, Radius, 5, ct)));
+            Nearby.Add(new NearbyView("Geoapify", GeoapifyNearbyLookup.Credit, await geoapifyNearby.FindAsync(lat, lon, Kind, Radius, 5, ct)));
         }
         await LoadAsync();
         return Page();
