@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Say It Runner</title>
+<style>
+  :root{--bg:#0d111c;--panel:#161d2e;--line:#2b3650;--text:#e6ecf7;--muted:#8d9ab5;--accent:#5aa2ff}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);text-align:center}
+  main{max-width:720px;margin:0 auto;padding:12px}
+  h1{font-size:1.3rem;margin:8px 0;letter-spacing:.5px}
+  canvas{width:100%;display:block;background:var(--panel);border:2px solid var(--line);border-radius:14px}
+  #heard{min-height:1.6em;font-size:1.15rem;margin:10px 0 4px;color:var(--muted)}
+  .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:6px 0}
+  button,select,input{font:inherit;padding:12px 16px;border-radius:12px;border:2px solid var(--line);background:var(--panel);color:var(--text)}
+  button.go{background:var(--accent);border-color:var(--accent);color:#06101f;font-weight:700;min-width:120px}
+  input{width:100%;max-width:340px}
+  input::placeholder{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Say It Runner</h1>
+  <canvas id="c" width="600" height="340"></canvas>
+  <div id="heard">Press Start. Listen to the word, then say it.</div>
+  <div class="row">
+    <button class="go" id="start">Start</button>
+    <select id="lang" aria-label="Language">
+      <option value="en-ZA">English (SA)</option>
+      <option value="en-GB">English (UK)</option>
+      <option value="en-US">English (US)</option>
+      <option value="ru-RU">Русский</option>
+      <option value="de-DE">Deutsch</option>
+    </select>
+    <select id="speed" aria-label="Speed">
+      <option value="7">Slow</option>
+      <option value="5.5" selected>Normal</option>
+      <option value="4">Fast</option>
+    </select>
+  </div>
+  <form id="typed" class="row"><input id="box" placeholder="Or type the word" autocomplete="off" autocapitalize="off"></form>
+</main>
+<script>
+// [word, picture, extra spellings the recogniser may return]
+const WORDS={
+en:[["apple","🍎"],["ball","⚽",["bawl"]],["bell","🔔",["belle"]],["bird","🐦",["burd"]],
+["boat","⛵"],["book","📕"],["boot","👢"],["bottle","🍾"],["cake","🍰"],["cat","🐈",["kat"]],
+["clock","🕒"],["cup","☕"],["dog","🐕"],["egg","🥚"],["fish","🐟"],["flag","🚩"],["hat","🎩"],
+["house","🏠"],["key","🔑",["quay","kee"]],["leaf","🍃",["leave"]],["spoon","🥄"],["star","⭐"],
+["tree","🌳"],["umbrella","☂️"]],
+ru:[["яблоко","🍎"],["мяч","⚽"],["колокол","🔔",["колокольчик"]],["птица","🐦"],["лодка","⛵"],
+["книга","📕"],["сапог","👢",["ботинок"]],["бутылка","🍾"],["торт","🍰"],["кошка","🐈",["кот"]],
+["часы","🕒"],["чашка","☕",["кружка"]],["собака","🐕"],["яйцо","🥚"],["рыба","🐟"],["флаг","🚩"],
+["шляпа","🎩"],["дом","🏠"],["ключ","🔑"],["лист","🍃"],["ложка","🥄"],["звезда","⭐"],
+["дерево","🌳"],["зонт","☂️",["зонтик"]]],
+de:[["Apfel","🍎"],["Ball","⚽"],["Glocke","🔔"],["Vogel","🐦"],["Boot","⛵"],["Buch","📕"],
+["Stiefel","👢"],["Flasche","🍾"],["Kuchen","🍰",["torte"]],["Katze","🐈"],["Uhr","🕒",["ur"]],
+["Tasse","☕"],["Hund","🐕"],["Ei","🥚",["ai"]],["Fisch","🐟"],["Flagge","🚩",["fahne"]],
+["Hut","🎩"],["Haus","🏠"],["Schlüssel","🔑"],["Blatt","🍃"],["Löffel","🥄"],["Stern","⭐"],
+["Baum","🌳"],["Regenschirm","☂️",["schirm"]]]
+};
+const C={line:'#e6ecf7',ground:'#6c7a99',body:'#5aa2ff',eye:'#0d111c',text:'#e6ecf7'};
+
+const cv=document.getElementById('c'), g=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+const GROUND=290, PX=100, SPAWN=540;
+let running=false, score=0, lives=3, ob=null, last=0, wait=0, prev=null, rec=null, t=0, spoken=0;
+
+const lang2=()=>$('lang').value.slice(0,2);
+const norm=s=>s.toLowerCase().replace(/ё/g,'е').replace(/ß/g,'ss').normalize('NFD').replace(/[̀-ͯ]/g,'');
+
+function speak(text,done){
+  const id=++spoken; let fired=false;
+  const fin=()=>{ if(!fired&&id===spoken){fired=true; done&&done()} };
+  if(!('speechSynthesis' in window)){ setTimeout(fin,1000); return }
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text); u.lang=$('lang').value;
+    u.onend=fin; u.onerror=fin;
+    speechSynthesis.speak(u);
+  }catch(_){}
+  setTimeout(fin,3500);   // if a phone has no voice for this language
+}
+function spawn(){
+  const list=WORDS[lang2()];
+  let w; do{w=list[Math.random()*list.length|0]}while(w===prev);
+  prev=w;
+  const o={w, x:SPAWN, high:Math.random()<.4, solved:false, phase:'intro', hold:0, age:0};
+  ob=o;
+  $('heard').textContent='🔊 …';          // clear the old text for the new word
+  speak(w[0],()=>{ if(ob===o){o.phase='hold'; o.hold=.8} });
+}
+function hear(text){
+  if(!running||!ob||ob.solved||ob.phase!=='moving')return false;
+  const names=[ob.w[0],...(ob.w[2]||[])].map(norm);
+  if(lang2()==='en') names.push(norm(ob.w[0])+'s');
+  if(norm(text).split(/[^\p{L}]+/u).some(x=>x&&names.includes(x))){
+    ob.solved=true; score++; $('heard').textContent='✅ '+ob.w[0]; return true;
+  }
+  return false;
+}
+function listen(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){$('heard').textContent='No speech recognition here. Use Chrome, or type the words.';return}
+  rec=new SR();
+  rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=5; rec.lang=$('lang').value;
+  rec.onresult=e=>{
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      for(const alt of e.results[i]) if(hear(alt.transcript))return;
+    }
+    if(ob&&ob.phase==='moving'&&!ob.solved)$('heard').textContent='Heard: '+e.results[e.results.length-1][0].transcript;
+  };
+  rec.onerror=e=>{
+    if(['not-allowed','service-not-allowed','audio-capture','language-not-supported'].includes(e.error)){
+      $('heard').textContent='Mic problem ('+e.error+'). You can type the words instead.';
+      rec.onend=null;
+    }else if(e.error==='network'){$('heard').textContent='Speech needs an internet connection.'}
+  };
+  const r=rec;   // phones stop listening after a pause, so start again
+  r.onend=()=>setTimeout(()=>{if(running&&rec===r){try{r.start()}catch(_){}}},200);
+  try{rec.start()}catch(_){}
+}
+function stopListening(){ if(rec){rec.onend=null; rec.abort(); rec=null} }
+
+function reset(){
+  stopListening(); spoken++;
+  try{speechSynthesis.cancel()}catch(_){}
+  score=0; lives=3; ob=null; prev=null; wait=.8;
+}
+$('start').onclick=()=>{
+  reset(); running=true; last=performance.now();
+  try{speechSynthesis.speak(new SpeechSynthesisUtterance(''))}catch(_){}  // unlock speech on phones
+  $('start').textContent='Restart'; $('heard').textContent='Get ready…';
+  listen();
+};
+$('lang').onchange=()=>{
+  reset(); running=false;
+  $('start').textContent='Start'; $('heard').textContent='Press Start. Listen to the word, then say it.';
+};
+$('typed').onsubmit=e=>{e.preventDefault(); hear($('box').value); $('box').value=''};
+
+function update(dt){
+  t+=dt;
+  if(!ob){ wait-=dt; if(wait<=0)spawn(); return }
+  ob.age+=dt;
+  if(ob.phase==='hold'){
+    ob.hold-=dt;
+    if(ob.hold<=0){ob.phase='moving'; $('heard').textContent='🎤 Say it!'}
+    return;
+  }
+  if(ob.phase!=='moving')return;
+  const sp=+$('speed').value, travel=Math.max(sp*.6, sp-score*.08);
+  ob.x-=(SPAWN-PX)/travel*dt;
+  if(!ob.solved&&ob.x<PX+40){
+    lives--; $('heard').textContent='❌ '+ob.w[0]; speak(ob.w[0]);
+    ob=null; wait=2;
+    if(lives<=0){running=false; stopListening(); $('start').textContent='Play again'}
+  }else if(ob.x<-60){ob=null; wait=.6}
+}
+function draw(){
+  g.clearRect(0,0,600,340);
+  g.strokeStyle=C.ground; g.lineWidth=3;
+  g.beginPath(); g.moveTo(0,GROUND); g.lineTo(600,GROUND); g.stroke();
+  let lift=0, duck=false;
+  if(ob&&ob.solved){
+    const d=ob.x-PX;
+    if(ob.high) duck=Math.abs(d)<100;
+    else if(Math.abs(d)<150) lift=130*(1-(d/150)**2);
+  }
+  const h=duck?36:76, y=GROUND-lift-12-h, step=running&&!lift?Math.sin(t*14)*7:0;
+  g.strokeStyle=C.line; g.lineWidth=3;
+  g.beginPath(); g.moveTo(PX-8,y+h); g.lineTo(PX-8+step,GROUND-lift); g.moveTo(PX+8,y+h); g.lineTo(PX+8-step,GROUND-lift); g.stroke();
+  g.fillStyle=C.body; g.beginPath(); g.roundRect?g.roundRect(PX-22,y,44,h,14):g.rect(PX-22,y,44,h); g.fill(); g.stroke();
+  g.fillStyle='#fff'; g.beginPath(); g.arc(PX+8,y+14,7,0,7); g.fill();
+  g.fillStyle=C.eye; g.beginPath(); g.arc(PX+10,y+14,3,0,7); g.fill();
+  if(ob){
+    const s=Math.min(1,ob.age/.3), by=ob.high?GROUND-52:GROUND-2;
+    g.save(); g.translate(ob.x,by); g.scale(s,s);
+    g.font='52px system-ui,"Noto Color Emoji",sans-serif'; g.textAlign='center'; g.textBaseline='bottom';
+    g.fillText(ob.w[1],0,0); g.restore();
+  }
+  g.fillStyle=C.text; g.textBaseline='top'; g.font='bold 22px system-ui';
+  g.textAlign='left'; g.fillText('Score '+score,14,12);
+  g.textAlign='right'; g.fillText('❤️'.repeat(Math.max(lives,0)),586,12);
+  if(!running&&lives<=0){g.textAlign='center'; g.font='bold 36px system-ui'; g.fillText('Game over',300,110)}
+}
+function loop(now){
+  const dt=Math.min((now-last)/1000,.05); last=now;
+  if(running)update(dt);
+  draw(); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
