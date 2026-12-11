@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Say It Runner</title>
+<style>
+  body{margin:0;font-family:system-ui,sans-serif;background:#f4f7fb;color:#1d2433;text-align:center}
+  main{max-width:720px;margin:0 auto;padding:12px}
+  h1{font-size:1.4rem;margin:8px 0}
+  canvas{width:100%;background:#fff;border:2px solid #1d2433;border-radius:12px}
+  button,select,input{font:inherit;padding:12px 18px;margin:6px 4px;border-radius:10px;border:2px solid #1d2433;background:#fff;color:#1d2433}
+  button.go{background:#1d2433;color:#fff}
+  #heard{min-height:1.5em;font-size:1.1rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>Say It Runner</h1>
+  <canvas id="c" width="600" height="340"></canvas>
+  <div id="heard">Press Start and say the name of each picture.</div>
+  <div>
+    <button class="go" id="start">Start</button>
+    <select id="lang" aria-label="Accent">
+      <option value="en-ZA">English (SA)</option>
+      <option value="en-GB">English (UK)</option>
+      <option value="en-US">English (US)</option>
+    </select>
+    <select id="speed" aria-label="Speed">
+      <option value="7">Slow</option>
+      <option value="5.5" selected>Normal</option>
+      <option value="4">Fast</option>
+    </select>
+  </div>
+  <form id="typed"><input id="box" placeholder="Or type the word" autocomplete="off" autocapitalize="off"></form>
+</main>
+<script>
+// word, picture, extra spellings the recogniser may return
+const WORDS=[["apple","🍎"],["ball","⚽",["bawl"]],["bell","🔔",["belle"]],["bird","🐦",["burd"]],
+["boat","⛵"],["book","📕"],["boot","👢"],["bottle","🍾"],["cake","🍰"],["cat","🐈",["kat"]],
+["clock","🕒"],["cup","☕"],["dog","🐕"],["egg","🥚"],["fish","🐟"],["flag","🚩"],["hat","🎩"],
+["house","🏠"],["key","🔑",["quay","kee"]],["leaf","🍃",["leave"]],["spoon","🥄"],["star","⭐"],
+["tree","🌳"],["umbrella","☂️"]];
+
+const cv=document.getElementById('c'), g=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+const GROUND=290, PX=100, SPAWN=640;
+let running=false, score=0, lives=3, ob=null, last=0, wait=0, prev=null, rec=null, t=0;
+
+function spawn(){
+  let w; do{w=WORDS[Math.random()*WORDS.length|0]}while(w===prev);
+  prev=w;
+  ob={w, x:SPAWN, high:Math.random()<.4, solved:false};
+}
+function say(text){
+  if(!('speechSynthesis' in window))return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text); u.lang=$('lang').value; speechSynthesis.speak(u);
+}
+function hear(text){
+  if(!running||!ob||ob.solved)return false;
+  const names=[ob.w[0],ob.w[0]+'s',...(ob.w[2]||[])];
+  if(text.toLowerCase().split(/[^a-z]+/).some(x=>names.includes(x))){
+    ob.solved=true; score++; $('heard').textContent='✅ '+ob.w[0]; return true;
+  }
+  return false;
+}
+function listen(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){$('heard').textContent='No speech recognition here. Use Chrome, or type the words.';return}
+  rec=new SR();
+  rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=5; rec.lang=$('lang').value;
+  rec.onresult=e=>{
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      for(const alt of e.results[i]) if(hear(alt.transcript))return;
+    }
+    if(ob&&!ob.solved)$('heard').textContent='Heard: '+e.results[e.results.length-1][0].transcript;
+  };
+  rec.onerror=e=>{
+    if(['not-allowed','service-not-allowed','audio-capture','language-not-supported'].includes(e.error)){
+      $('heard').textContent='Mic problem ('+e.error+'). You can type the words instead.';
+      rec.onend=null;
+    }else if(e.error==='network'){$('heard').textContent='Speech needs an internet connection.'}
+  };
+  // phones stop listening after a pause, so start again
+  const r=rec;
+  r.onend=()=>setTimeout(()=>{if(running&&rec===r){try{r.start()}catch(_){}}},200);
+  try{rec.start()}catch(_){}
+}
+function stopListening(){ if(rec){rec.onend=null; rec.abort(); rec=null} }
+
+$('start').onclick=()=>{
+  stopListening();
+  score=0; lives=3; ob=null; wait=1; running=true; last=performance.now();
+  $('start').textContent='Restart'; $('heard').textContent='Get ready…';
+  listen();
+};
+$('typed').onsubmit=e=>{e.preventDefault(); hear($('box').value); $('box').value=''};
+
+function update(dt){
+  t+=dt;
+  if(!ob){ wait-=dt; if(wait<=0)spawn(); return }
+  const travel=Math.max(+$('speed').value*.6, +$('speed').value-score*.08);
+  ob.x-=(SPAWN-PX)/travel*dt;
+  if(!ob.solved&&ob.x<PX+40){
+    lives--; $('heard').textContent='❌ That was: '+ob.w[0]; say(ob.w[0]);
+    ob=null; wait=1.8;
+    if(lives<=0){running=false; stopListening(); $('start').textContent='Play again'}
+  }else if(ob.x<-60){ob=null; wait=.6}
+}
+function draw(){
+  g.clearRect(0,0,600,340);
+  g.strokeStyle='#1d2433'; g.lineWidth=3;
+  g.beginPath(); g.moveTo(0,GROUND); g.lineTo(600,GROUND); g.stroke();
+  // character: jumps or ducks around a solved object
+  let lift=0, duck=false;
+  if(ob&&ob.solved){
+    const d=ob.x-PX;
+    if(ob.high) duck=Math.abs(d)<100;
+    else if(Math.abs(d)<150) lift=130*(1-(d/150)**2);
+  }
+  const h=duck?36:76, y=GROUND-lift-12-h, step=running&&!lift?Math.sin(t*14)*7:0;
+  g.beginPath(); g.moveTo(PX-8,y+h); g.lineTo(PX-8+step,GROUND-lift); g.moveTo(PX+8,y+h); g.lineTo(PX+8-step,GROUND-lift); g.stroke();
+  g.fillStyle='#3b82f6'; g.beginPath(); g.roundRect?g.roundRect(PX-22,y,44,h,14):g.rect(PX-22,y,44,h); g.fill(); g.stroke();
+  g.fillStyle='#fff'; g.beginPath(); g.arc(PX+8,y+14,7,0,7); g.fill();
+  g.fillStyle='#1d2433'; g.beginPath(); g.arc(PX+10,y+14,3,0,7); g.fill();
+  if(ob){
+    g.font='52px system-ui,"Noto Color Emoji",sans-serif'; g.textAlign='center'; g.textBaseline='bottom';
+    g.fillText(ob.w[1],ob.x,ob.high?GROUND-52:GROUND-2);
+  }
+  g.fillStyle='#1d2433'; g.textBaseline='top'; g.font='bold 22px system-ui';
+  g.textAlign='left'; g.fillText('Score '+score,14,12);
+  g.textAlign='right'; g.fillText('❤️'.repeat(Math.max(lives,0)),586,12);
+  if(!running&&lives<=0){g.textAlign='center'; g.font='bold 36px system-ui'; g.fillText('Game over',300,110)}
+}
+function loop(now){
+  const dt=Math.min((now-last)/1000,.05); last=now;
+  if(running)update(dt);
+  draw(); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
